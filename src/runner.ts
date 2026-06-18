@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import type { AppConfig } from "./config.js";
 import { ensureSchema, saveNewJobs } from "./database.js";
+import { sendNewJobsEmail } from "./email.js";
 import { fetchAllJobs, normalizeJob } from "./oracle.js";
 
 export type RunSource = "scheduled" | "manual";
@@ -101,6 +102,15 @@ export function createScrapeRunner(config: AppConfig, pool: Pool) {
     const oracleJobs = await fetchAllJobs(config);
     const jobs = oracleJobs.map(normalizeJob);
     const newJobs = await saveNewJobs(pool, jobs);
+
+    if (newJobs.length > 0) {
+      try {
+        await sendNewJobsEmail(config, newJobs);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`Email notification failed: ${message}`);
+      }
+    }
 
     console.log(
       `Scrape run finished source=${source} fetched=${jobs.length} saved=${newJobs.length}`,
