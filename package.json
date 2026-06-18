@@ -1,0 +1,24 @@
+{
+	"name": "vagas",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "tsx src/index.ts",
+		"build": "tsc -p tsconfig.json",
+		"start": "node dist/src/index.js"
+	},
+	"dependencies": {
+		"@hono/node-server": "latest",
+		"dotenv": "latest",
+		"hono": "latest",
+		"node-cron": "latest",
+		"pg": "latest"
+	},
+	"devDependencies": {
+		"@types/node": "latest",
+		"@types/pg": "latest",
+		"tsx": "latest",
+		"typescript": "latest"
+	}
+}
