@@ -13,7 +13,8 @@
 		"dotenv": "latest",
 		"hono": "latest",
 		"node-cron": "latest",
-		"pg": "latest"
+		"pg": "latest",
+		"resend": "^6.14.0"
 	},
 	"devDependencies": {
 		"@types/node": "latest",

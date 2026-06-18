@@ -10,6 +10,9 @@ export interface AppConfig {
   oracleKeyword: string | null;
   oraclePageSize: number;
   oracleRequestDelay: number;
+  resendApiKey: string | null;
+  emailFrom: string | null;
+  emailTo: string;
 }
 
 function readNumber(name: string, fallback: number): number {
@@ -40,5 +43,8 @@ export function loadConfig(): AppConfig {
     oracleKeyword: process.env.ORACLE_KEYWORD || null,
     oraclePageSize: readNumber("ORACLE_PAGE_SIZE", 25),
     oracleRequestDelay: readNumber("ORACLE_REQUEST_DELAY", 600),
+    resendApiKey: process.env.RESEND_API_KEY || null,
+    emailFrom: process.env.EMAIL_FROM || null,
+    emailTo: process.env.EMAIL_TO || "caiobalieiro676@gmail.com",
   };
 }
