@@ -3,6 +3,8 @@ import { Pool } from "pg";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { ensureSchema } from "./database.js";
+import { log } from "./logger.js";
+import { startMetricsServer } from "./metrics.js";
 import { createScrapeRunner } from "./runner.js";
 import { startScheduler } from "./scheduler.js";
 
@@ -14,15 +16,18 @@ async function main() {
 
   const runner = createScrapeRunner(config, pool);
   const app = createApp(pool, runner);
+  const metricsServer = startMetricsServer(9090);
   const scheduler = startScheduler({ timezone: config.timezone, run: runner.run });
 
   const server = serve({ fetch: app.fetch, port: config.port }, () => {
-    console.log(`API listening on port ${config.port}`);
+    log("info", "api_listening", { port: config.port });
+    log("info", "metrics_listening", { port: 9090, path: "/metrics" });
   });
 
   async function shutdown(signal: string) {
-    console.log(`Received ${signal}, shutting down`);
+    log("info", "shutdown_requested", { signal });
     scheduler.stop();
+    metricsServer.close();
     server.close();
     await pool.end();
     process.exit(0);
@@ -33,6 +38,8 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error("API startup failed", error);
+  log("error", "api_startup_failed", {
+    error: error instanceof Error ? error.message : String(error),
+  });
   process.exit(1);
 });

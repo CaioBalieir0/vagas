@@ -2,6 +2,13 @@ import type { Pool } from "pg";
 import type { AppConfig } from "./config.js";
 import { ensureSchema, saveNewJobs } from "./database.js";
 import { sendNewJobsEmail } from "./email.js";
+import { log } from "./logger.js";
+import {
+  jobsFoundTotal,
+  jobsNewTotal,
+  lastRunTimestamp,
+  setConsecutiveEmptyRuns,
+} from "./metrics.js";
 import { fetchAllJobs, normalizeJob } from "./oracle.js";
 
 export type RunSource = "scheduled" | "manual";
@@ -95,26 +102,38 @@ export function createRunCoordinator(
 }
 
 export function createScrapeRunner(config: AppConfig, pool: Pool) {
+  let emptyRuns = 0;
+
   return createRunCoordinator(async (source) => {
-    console.log(`Scrape run started source=${source}`);
+    log("info", "scrape_run_started", { source });
     await ensureSchema(pool);
 
     const oracleJobs = await fetchAllJobs(config);
     const jobs = oracleJobs.map(normalizeJob);
     const newJobs = await saveNewJobs(pool, jobs);
+    const keyword = config.oracleKeyword ?? "all";
+
+    jobsFoundTotal.inc({ keyword }, jobs.length);
+    jobsNewTotal.inc({ keyword }, newJobs.length);
+    lastRunTimestamp.set(Math.floor(Date.now() / 1000));
+
+    emptyRuns = newJobs.length === 0 ? emptyRuns + 1 : 0;
+    setConsecutiveEmptyRuns(emptyRuns);
 
     if (newJobs.length > 0) {
       try {
         await sendNewJobsEmail(config, newJobs);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        console.error(`Email notification failed: ${message}`);
+        log("error", "email_notification_failed", { error: message });
       }
     }
 
-    console.log(
-      `Scrape run finished source=${source} fetched=${jobs.length} saved=${newJobs.length}`,
-    );
+    log("info", "scrape_run_finished", {
+      source,
+      fetched: jobs.length,
+      saved: newJobs.length,
+    });
     return { fetched: jobs.length, saved: newJobs.length };
   });
 }
