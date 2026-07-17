@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import type { AppConfig } from "./config.js";
+import { log } from "./logger.js";
 import type { NormalizedJob } from "./oracle.js";
 
 function formatJob(job: NormalizedJob): string {
@@ -18,7 +19,7 @@ export async function sendNewJobsEmail(
   if (jobs.length === 0) return;
 
   if (!config.resendApiKey || !config.emailFrom) {
-    console.log("Email skipped: RESEND_API_KEY or EMAIL_FROM is not configured");
+    log("info", "email_skipped", { reason: "missing_resend_configuration" });
     return;
   }
 
@@ -41,5 +42,5 @@ export async function sendNewJobsEmail(
     throw new Error(error.message);
   }
 
-  console.log(`Email sent to ${config.emailTo} jobs=${jobs.length}`);
+  log("info", "email_sent", { to: config.emailTo, jobs: jobs.length });
 }

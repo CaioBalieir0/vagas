@@ -1,5 +1,7 @@
 import { randomUUID } from "crypto";
 import type { AppConfig } from "./config.js";
+import { log } from "./logger.js";
+import { apiDurationSeconds, apiErrorsTotal } from "./metrics.js";
 
 export interface OracleJob {
   Id: string;
@@ -75,13 +77,25 @@ async function fetchJobsPage(
   });
 
   const url = `https://${config.oracleDomain}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?${params}`;
-  const response = await fetch(url, { headers: buildHeaders() });
+  const endTimer = apiDurationSeconds.startTimer();
+  let response: Response;
+
+  try {
+    response = await fetch(url, { headers: buildHeaders() });
+  } catch (error) {
+    apiErrorsTotal.inc({ status_code: "network_error" });
+    endTimer();
+    throw error;
+  }
 
   if (!response.ok) {
+    endTimer();
+    apiErrorsTotal.inc({ status_code: String(response.status) });
     throw new Error(`HTTP ${response.status} ${response.statusText} - ${url}`);
   }
 
   const data = (await response.json()) as OracleApiResponse;
+  endTimer();
   const item = data.items?.[0];
 
   if (!item) return { jobs: [], total: 0, hasMore: false };
@@ -99,18 +113,19 @@ export async function fetchAllJobs(config: AppConfig): Promise<OracleJob[]> {
   let total: number | null = null;
 
   while (true) {
-    console.log(`Fetching Oracle jobs page offset=${offset}`);
+    log("info", "oracle_jobs_page_fetching", { offset });
     const page = await fetchJobsPage(config, offset);
 
     if (total === null) {
       total = page.total;
-      console.log(`Oracle jobs total=${total}`);
+      log("info", "oracle_jobs_total_found", { total });
     }
 
     allJobs.push(...page.jobs);
-    console.log(
-      `Oracle jobs page_count=${page.jobs.length} accumulated=${allJobs.length}`,
-    );
+    log("info", "oracle_jobs_page_fetched", {
+      pageCount: page.jobs.length,
+      accumulated: allJobs.length,
+    });
 
     if (!page.hasMore || page.jobs.length === 0) break;
 

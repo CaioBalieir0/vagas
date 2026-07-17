@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import { log } from "./logger.js";
 import type { RunSource } from "./runner.js";
 
 export const SCHEDULED_HOURS = [9, 14, 19] as const;
@@ -21,9 +22,10 @@ export function startScheduler(options: {
     ),
   );
 
-  console.log(
-    `Scheduler started timezone=${options.timezone} hours=${SCHEDULED_HOURS.join(",")}`,
-  );
+  log("info", "scheduler_started", {
+    timezone: options.timezone,
+    hours: [...SCHEDULED_HOURS],
+  });
 
   return {
     stop() {
