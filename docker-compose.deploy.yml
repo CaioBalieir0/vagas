@@ -1,5 +1,6 @@
 services:
   api:
+    container_name: vagas-api
     image: caiobalieiro/vagas-api:latest
     restart: unless-stopped
     env_file:
@@ -11,6 +12,7 @@ services:
         condition: service_healthy
 
   postgres:
+    container_name: vagas-postgres
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
