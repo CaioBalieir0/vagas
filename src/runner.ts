@@ -13,6 +13,10 @@ import {
   fetchAllJobs as fetchAllGupyJobs,
   normalizeJob as normalizeGupyJob,
 } from "./gupy.js";
+import {
+  fetchAllJobs as fetchAllEmbraerJobs,
+  normalizeJob as normalizeEmbraerJob,
+} from "./embraer.js";
 import type { NormalizedJob } from "./jobs.js";
 
 export type RunSource = "scheduled" | "manual";
@@ -109,6 +113,7 @@ export interface ScrapeDependencies {
   ensureSchema: (pool: Pool) => Promise<void>;
   fetchOracleJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   fetchGupyJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
+  fetchEmbraerJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   saveNewJobs: (pool: Pool, jobs: NormalizedJob[]) => Promise<NormalizedJob[]>;
   sendNewJobsEmail: (config: AppConfig, jobs: NormalizedJob[]) => Promise<void>;
 }
@@ -123,6 +128,10 @@ const defaultScrapeDependencies: ScrapeDependencies = {
     const gupyJobs = await fetchAllGupyJobs(config);
     return gupyJobs.map(normalizeGupyJob);
   },
+  fetchEmbraerJobs: async (config) => {
+    const embraerJobs = await fetchAllEmbraerJobs(config);
+    return embraerJobs.map(normalizeEmbraerJob);
+  },
   saveNewJobs: saveNewJobsToDatabase,
   sendNewJobsEmail: sendNewJobsEmailNotification,
 };
@@ -136,7 +145,8 @@ export async function runScrape(
 
   const oracleJobs = await dependencies.fetchOracleJobs(config);
   const gupyJobs = await dependencies.fetchGupyJobs(config);
-  const jobs = [...oracleJobs, ...gupyJobs];
+  const embraerJobs = await dependencies.fetchEmbraerJobs(config);
+  const jobs = [...oracleJobs, ...gupyJobs, ...embraerJobs];
   const newJobs = await dependencies.saveNewJobs(pool, jobs);
 
   if (newJobs.length > 0) {

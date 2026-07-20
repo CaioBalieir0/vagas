@@ -16,74 +16,63 @@ export interface GupyJob {
   publishedDate?: string | null;
   publicationDate?: string | null;
   description?: string | null;
+  workplace?: {
+    address?: {
+      country?: string | null;
+      stateShortName?: string | null;
+      state?: string | null;
+      city?: string | null;
+    } | null;
+    workplaceType?: string | null;
+  } | null;
 }
 
-interface GupyApiResponse {
-  data?: GupyJob[];
-  results?: GupyJob[];
-  jobs?: GupyJob[];
-  total?: number;
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+interface GupyNextData {
+  props?: {
+    pageProps?: {
+      jobs?: GupyJob[];
+    };
+  };
 }
 
 function buildLocation(job: GupyJob): string | null {
-  const parts = [job.city, job.state].filter(Boolean);
+  const address = job.workplace?.address;
+  const city = job.city ?? address?.city;
+  const state = job.state ?? address?.stateShortName ?? address?.state;
+  const parts = [city, state].filter(Boolean);
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
-function getJobs(data: GupyApiResponse): GupyJob[] {
-  return data.data ?? data.results ?? data.jobs ?? [];
+export function extractJobsFromHtml(html: string): GupyJob[] {
+  const match = html.match(
+    /<script id="__NEXT_DATA__" type="application\/json">(.*?)<\/script>/,
+  );
+
+  if (!match) {
+    throw new Error("Gupy page does not include __NEXT_DATA__ jobs payload");
+  }
+
+  const data = JSON.parse(match[1]) as GupyNextData;
+  return data.props?.pageProps?.jobs ?? [];
 }
 
-async function fetchJobsPage(
-  config: AppConfig,
-  offset: number,
-): Promise<{ jobs: GupyJob[]; total: number | null }> {
-  const params = new URLSearchParams({
-    offset: String(offset),
-    limit: String(config.gupyPageSize),
-  });
-  const url = `https://${STEFANINI_COMPANY}.gupy.io/api/jobs?${params}`;
+async function fetchJobsPage(): Promise<GupyJob[]> {
+  const url = `https://${STEFANINI_COMPANY}.gupy.io/`;
   const response = await fetch(url, { headers: { accept: "application/json" } });
 
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} ${response.statusText} - ${url}`);
   }
 
-  const data = (await response.json()) as GupyApiResponse;
-  return { jobs: getJobs(data), total: data.total ?? null };
+  return extractJobsFromHtml(await response.text());
 }
 
-export async function fetchAllJobs(config: AppConfig): Promise<GupyJob[]> {
-  const allJobs: GupyJob[] = [];
-  let offset = 0;
-  let total: number | null = null;
+export async function fetchAllJobs(_config: AppConfig): Promise<GupyJob[]> {
+  console.log(`Fetching Gupy jobs company=${STEFANINI_COMPANY}`);
+  const jobs = await fetchJobsPage();
+  console.log(`Gupy jobs company=${STEFANINI_COMPANY} total=${jobs.length}`);
 
-  while (true) {
-    console.log(`Fetching Gupy jobs company=${STEFANINI_COMPANY} offset=${offset}`);
-    const page = await fetchJobsPage(config, offset);
-
-    if (total === null) {
-      total = page.total;
-      console.log(`Gupy jobs company=${STEFANINI_COMPANY} total=${total ?? "unknown"}`);
-    }
-
-    allJobs.push(...page.jobs);
-    console.log(
-      `Gupy jobs company=${STEFANINI_COMPANY} page_count=${page.jobs.length} accumulated=${allJobs.length}`,
-    );
-
-    if (page.jobs.length === 0) break;
-    if (total !== null && allJobs.length >= total) break;
-
-    offset += config.gupyPageSize;
-    await sleep(config.gupyRequestDelay);
-  }
-
-  return allJobs;
+  return jobs;
 }
 
 export function normalizeJob(job: GupyJob): NormalizedJob {
@@ -96,11 +85,13 @@ export function normalizeJob(job: GupyJob): NormalizedJob {
     externalId,
     title: job.name ?? job.title ?? "Untitled",
     location: buildLocation(job),
-    country: job.country ?? null,
+    country: job.country ?? job.workplace?.address?.country ?? null,
     postedDate: job.publishedDate ?? job.publicationDate ?? null,
     description: job.description ?? "",
     hotJob: false,
     trending: false,
-    jobUrl: job.jobUrl ?? `https://${STEFANINI_COMPANY}.gupy.io/jobs/${externalId}`,
+    jobUrl:
+      job.jobUrl ??
+      `https://${STEFANINI_COMPANY}.gupy.io/jobs/${externalId}?jobBoardSource=gupy_public_page`,
   };
 }
