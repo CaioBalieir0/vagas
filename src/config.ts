@@ -10,6 +10,10 @@ export interface AppConfig {
   oracleKeyword: string | null;
   oraclePageSize: number;
   oracleRequestDelay: number;
+  gupyPageSize: number;
+  gupyRequestDelay: number;
+  embraerPageSize: number;
+  embraerRequestDelay: number;
   resendApiKey: string | null;
   emailFrom: string | null;
   emailTo: string;
@@ -43,6 +47,10 @@ export function loadConfig(): AppConfig {
     oracleKeyword: process.env.ORACLE_KEYWORD || null,
     oraclePageSize: readNumber("ORACLE_PAGE_SIZE", 25),
     oracleRequestDelay: readNumber("ORACLE_REQUEST_DELAY", 600),
+    gupyPageSize: readNumber("GUPY_PAGE_SIZE", 50),
+    gupyRequestDelay: readNumber("GUPY_REQUEST_DELAY", 600),
+    embraerPageSize: readNumber("EMBRAER_PAGE_SIZE", 20),
+    embraerRequestDelay: readNumber("EMBRAER_REQUEST_DELAY", 600),
     resendApiKey: process.env.RESEND_API_KEY || null,
     emailFrom: process.env.EMAIL_FROM || null,
     emailTo: process.env.EMAIL_TO || "caiobalieiro676@gmail.com",

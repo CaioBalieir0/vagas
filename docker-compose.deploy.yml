@@ -1,5 +1,6 @@
 services:
   api:
+    container_name: vagas-api
     image: caiobalieiro/vagas-api:latest
     restart: unless-stopped
     env_file:
@@ -11,12 +12,15 @@ services:
         condition: service_healthy
 
   postgres:
+    container_name: vagas-postgres
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
