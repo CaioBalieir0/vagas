@@ -1,8 +1,19 @@
 import type { Pool } from "pg";
 import type { AppConfig } from "./config.js";
-import { ensureSchema, saveNewJobs } from "./database.js";
-import { sendNewJobsEmail } from "./email.js";
-import { fetchAllJobs, normalizeJob } from "./oracle.js";
+import {
+  ensureSchema as ensureDatabaseSchema,
+  saveNewJobs as saveNewJobsToDatabase,
+} from "./database.js";
+import { sendNewJobsEmail as sendNewJobsEmailNotification } from "./email.js";
+import {
+  fetchAllJobs as fetchAllOracleJobs,
+  normalizeJob as normalizeOracleJob,
+} from "./oracle.js";
+import {
+  fetchAllJobs as fetchAllGupyJobs,
+  normalizeJob as normalizeGupyJob,
+} from "./gupy.js";
+import type { NormalizedJob } from "./jobs.js";
 
 export type RunSource = "scheduled" | "manual";
 
@@ -94,27 +105,61 @@ export function createRunCoordinator(
   };
 }
 
+export interface ScrapeDependencies {
+  ensureSchema: (pool: Pool) => Promise<void>;
+  fetchOracleJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
+  fetchGupyJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
+  saveNewJobs: (pool: Pool, jobs: NormalizedJob[]) => Promise<NormalizedJob[]>;
+  sendNewJobsEmail: (config: AppConfig, jobs: NormalizedJob[]) => Promise<void>;
+}
+
+const defaultScrapeDependencies: ScrapeDependencies = {
+  ensureSchema: ensureDatabaseSchema,
+  fetchOracleJobs: async (config) => {
+    const oracleJobs = await fetchAllOracleJobs(config);
+    return oracleJobs.map(normalizeOracleJob);
+  },
+  fetchGupyJobs: async (config) => {
+    const gupyJobs = await fetchAllGupyJobs(config);
+    return gupyJobs.map(normalizeGupyJob);
+  },
+  saveNewJobs: saveNewJobsToDatabase,
+  sendNewJobsEmail: sendNewJobsEmailNotification,
+};
+
+export async function runScrape(
+  config: AppConfig,
+  pool: Pool,
+  dependencies: ScrapeDependencies = defaultScrapeDependencies,
+): Promise<{ fetched: number; saved: number }> {
+  await dependencies.ensureSchema(pool);
+
+  const oracleJobs = await dependencies.fetchOracleJobs(config);
+  const gupyJobs = await dependencies.fetchGupyJobs(config);
+  const jobs = [...oracleJobs, ...gupyJobs];
+  const newJobs = await dependencies.saveNewJobs(pool, jobs);
+
+  if (newJobs.length > 0) {
+    try {
+      await dependencies.sendNewJobsEmail(config, newJobs);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Email notification failed: ${message}`);
+    }
+  }
+
+  return { fetched: jobs.length, saved: newJobs.length };
+}
+
 export function createScrapeRunner(config: AppConfig, pool: Pool) {
   return createRunCoordinator(async (source) => {
     console.log(`Scrape run started source=${source}`);
-    await ensureSchema(pool);
 
-    const oracleJobs = await fetchAllJobs(config);
-    const jobs = oracleJobs.map(normalizeJob);
-    const newJobs = await saveNewJobs(pool, jobs);
-
-    if (newJobs.length > 0) {
-      try {
-        await sendNewJobsEmail(config, newJobs);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error(`Email notification failed: ${message}`);
-      }
-    }
+    const result = await runScrape(config, pool);
 
     console.log(
-      `Scrape run finished source=${source} fetched=${jobs.length} saved=${newJobs.length}`,
+      `Scrape run finished source=${source} fetched=${result.fetched} saved=${result.saved}`,
     );
-    return { fetched: jobs.length, saved: newJobs.length };
+    return result;
   });
 }
