@@ -1,19 +1,23 @@
 import type { Pool } from "pg";
-import type { NormalizedJob } from "./oracle.js";
+import type { JobSource, NormalizedJob } from "./jobs.js";
 
 export async function ensureSchema(pool: Pool): Promise<void> {
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS oracle_jobs (
-      id            TEXT PRIMARY KEY,
-      title         TEXT NOT NULL,
-      location      TEXT,
-      country       TEXT,
-      posted_date   TEXT,
-      description   TEXT,
-      hot_job       BOOLEAN DEFAULT false,
-      trending      BOOLEAN DEFAULT false,
-      job_url       TEXT,
-      found_at      TIMESTAMPTZ DEFAULT NOW()
+    CREATE TABLE IF NOT EXISTS jobs (
+      id           TEXT PRIMARY KEY,
+      source       TEXT NOT NULL,
+      company      TEXT NOT NULL,
+      external_id  TEXT NOT NULL,
+      title        TEXT NOT NULL,
+      location     TEXT,
+      country      TEXT,
+      posted_date  TEXT,
+      description  TEXT,
+      hot_job      BOOLEAN DEFAULT false,
+      trending     BOOLEAN DEFAULT false,
+      job_url      TEXT,
+      found_at     TIMESTAMPTZ DEFAULT NOW(),
+      UNIQUE (source, company, external_id)
     );
   `);
 }
@@ -21,6 +25,9 @@ export async function ensureSchema(pool: Pool): Promise<void> {
 export async function listJobs(pool: Pool): Promise<NormalizedJob[]> {
   const result = await pool.query<{
     id: string;
+    source: JobSource;
+    company: string;
+    external_id: string;
     title: string;
     location: string | null;
     country: string | null;
@@ -30,13 +37,16 @@ export async function listJobs(pool: Pool): Promise<NormalizedJob[]> {
     trending: boolean;
     job_url: string;
   }>(`
-    SELECT id, title, location, country, posted_date, description, hot_job, trending, job_url
-    FROM oracle_jobs
+    SELECT id, source, company, external_id, title, location, country, posted_date, description, hot_job, trending, job_url
+    FROM jobs
     ORDER BY found_at DESC
   `);
 
   return result.rows.map((row) => ({
     id: row.id,
+    source: row.source,
+    company: row.company,
+    externalId: row.external_id,
     title: row.title,
     location: row.location,
     country: row.country,
@@ -56,12 +66,14 @@ export async function saveNewJobs(
 
   for (const job of jobs) {
     const result = await pool.query(
-      `INSERT INTO oracle_jobs
-        (id, title, location, country, posted_date, description, hot_job, trending, job_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (id) DO NOTHING`,
+      `INSERT INTO jobs
+        (source, company, external_id, title, location, country, posted_date, description, hot_job, trending, job_url, id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       ON CONFLICT (source, company, external_id) DO NOTHING`,
       [
-        job.id,
+        job.source,
+        job.company,
+        job.externalId,
         job.title,
         job.location,
         job.country,
@@ -70,6 +82,7 @@ export async function saveNewJobs(
         job.hotJob,
         job.trending,
         job.jobUrl,
+        job.id,
       ],
     );
 
