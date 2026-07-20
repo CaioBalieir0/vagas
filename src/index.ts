@@ -20,12 +20,17 @@ async function main() {
   const scheduler = startScheduler({ timezone: config.timezone, run: runner.run });
 
   const server = serve({ fetch: app.fetch, port: config.port }, () => {
-    log("info", "api_listening", { port: config.port });
-    log("info", "metrics_listening", { port: 9090, path: "/metrics" });
+    log("info", "api_listening", `API listening on port ${config.port}`, {
+      port: config.port,
+    });
+    log("info", "metrics_listening", "Metrics listening on port 9090", {
+      port: 9090,
+      path: "/metrics",
+    });
   });
 
   async function shutdown(signal: string) {
-    log("info", "shutdown_requested", { signal });
+    log("info", "shutdown_requested", `Shutdown requested by ${signal}`, { signal });
     scheduler.stop();
     metricsServer.close();
     server.close();
@@ -38,7 +43,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  log("error", "api_startup_failed", {
+  log("error", "api_startup_failed", "API startup failed", {
     error: error instanceof Error ? error.message : String(error),
   });
   process.exit(1);

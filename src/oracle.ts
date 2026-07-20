@@ -102,16 +102,16 @@ export async function fetchAllJobs(config: AppConfig): Promise<OracleJob[]> {
   let total: number | null = null;
 
   while (true) {
-    log("info", "oracle_jobs_page_fetching", { offset });
+    log("info", "oracle_jobs_page_fetching", "Fetching Oracle jobs page", { offset });
     const page = await fetchJobsPage(config, offset);
 
     if (total === null) {
       total = page.total;
-      log("info", "oracle_jobs_total_found", { total });
+      log("info", "oracle_jobs_total_found", "Oracle jobs total found", { total });
     }
 
     allJobs.push(...page.jobs);
-    log("info", "oracle_jobs_page_fetched", {
+    log("info", "oracle_jobs_page_fetched", "Fetched Oracle jobs page", {
       pageCount: page.jobs.length,
       accumulated: allJobs.length,
     });

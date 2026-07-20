@@ -161,7 +161,9 @@ export async function runScrape(
       await dependencies.sendNewJobsEmail(config, newJobs);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      console.error(`Email notification failed: ${message}`);
+      log("error", "email_notification_failed", "Email notification failed", {
+        error: message,
+      });
     }
   }
 
@@ -172,7 +174,7 @@ export function createScrapeRunner(config: AppConfig, pool: Pool) {
   let emptyRuns = 0;
 
   return createRunCoordinator(async (source) => {
-    log("info", "scrape_run_started", { source });
+    log("info", "scrape_run_started", "Scrape run started", { source });
     const result = await runScrape(config, pool);
     const keyword = config.oracleKeyword ?? "all";
 
@@ -183,7 +185,7 @@ export function createScrapeRunner(config: AppConfig, pool: Pool) {
     emptyRuns = result.saved === 0 ? emptyRuns + 1 : 0;
     setConsecutiveEmptyRuns(emptyRuns);
 
-    log("info", "scrape_run_finished", {
+    log("info", "scrape_run_finished", "Scrape run finished", {
       source,
       fetched: result.fetched,
       saved: result.saved,
