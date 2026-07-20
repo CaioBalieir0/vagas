@@ -34,7 +34,7 @@ export async function sendNewJobsEmail(
   if (jobs.length === 0) return;
 
   if (!config.resendApiKey || !config.emailFrom) {
-    log("info", "email_skipped", { reason: "missing_resend_configuration" });
+    log("info", "email_skipped", "Email skipped", { reason: "missing_resend_configuration" });
     return;
   }
 
@@ -57,5 +57,5 @@ export async function sendNewJobsEmail(
     throw new Error(error.message);
   }
 
-  log("info", "email_sent", { to: config.emailTo, jobs: jobs.length });
+  log("info", "email_sent", "Email sent", { to: config.emailTo, jobs: jobs.length });
 }

@@ -22,7 +22,7 @@ export function startScheduler(options: {
     ),
   );
 
-  log("info", "scheduler_started", {
+  log("info", "scheduler_started", "Scheduler started", {
     timezone: options.timezone,
     hours: [...SCHEDULED_HOURS],
   });
