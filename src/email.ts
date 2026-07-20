@@ -1,14 +1,29 @@
 import { Resend } from "resend";
 import type { AppConfig } from "./config.js";
-import type { NormalizedJob } from "./oracle.js";
+import type { NormalizedJob } from "./jobs.js";
 
 function formatJob(job: NormalizedJob): string {
   return [
+    `Origem: ${job.company} (${job.source})`,
     `Titulo: ${job.title}`,
     `Local: ${job.location ?? "N/A"}`,
     `Data: ${job.postedDate ?? "N/A"}`,
     `Link: ${job.jobUrl}`,
   ].join("\n");
+}
+
+export function buildNewJobsEmailSubject(jobs: NormalizedJob[]): string {
+  const counts = new Map<string, number>();
+
+  for (const job of jobs) {
+    counts.set(job.company, (counts.get(job.company) ?? 0) + 1);
+  }
+
+  const summary = Array.from(counts.entries())
+    .map(([company, count]) => `${count} ${company}`)
+    .join(", ");
+
+  return `Novas vagas encontradas: ${summary}`;
 }
 
 export async function sendNewJobsEmail(
@@ -23,7 +38,7 @@ export async function sendNewJobsEmail(
   }
 
   const resend = new Resend(config.resendApiKey);
-  const subject = `Novas vagas encontradas: ${jobs.length}`;
+  const subject = buildNewJobsEmailSubject(jobs);
   const text = [
     `Foram encontradas ${jobs.length} vaga(s) nova(s).`,
     "",

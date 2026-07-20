@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import type { AppConfig } from "./config.js";
+import { buildJobId, type NormalizedJob } from "./jobs.js";
 
 export interface OracleJob {
   Id: string;
@@ -19,18 +20,6 @@ interface OracleApiResponse {
     requisitionList: OracleJob[];
   }>;
   hasMore: boolean;
-}
-
-export interface NormalizedJob {
-  id: string;
-  title: string;
-  location: string | null;
-  country: string | null;
-  postedDate: string | null;
-  description: string;
-  hotJob: boolean;
-  trending: boolean;
-  jobUrl: string;
 }
 
 function buildHeaders() {
@@ -123,7 +112,10 @@ export async function fetchAllJobs(config: AppConfig): Promise<OracleJob[]> {
 
 export function normalizeJob(job: OracleJob): NormalizedJob {
   return {
-    id: job.Id,
+    id: buildJobId("oracle", "oracle", job.Id),
+    source: "oracle",
+    company: "oracle",
+    externalId: job.Id,
     title: job.Title,
     location: job.PrimaryLocation ?? null,
     country: job.PrimaryLocationCountry ?? null,
