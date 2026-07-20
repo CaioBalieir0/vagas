@@ -1,4 +1,4 @@
-export type JobSource = "oracle" | "gupy";
+export type JobSource = "oracle" | "gupy" | "izirh";
 
 export interface NormalizedJob {
   id: string;
