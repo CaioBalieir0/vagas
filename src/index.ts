@@ -16,15 +16,15 @@ async function main() {
 
   const runner = createScrapeRunner(config, pool);
   const app = createApp(pool, runner);
-  const metricsServer = startMetricsServer(9090);
+  const metricsServer = startMetricsServer(config.metricsPort);
   const scheduler = startScheduler({ timezone: config.timezone, run: runner.run });
 
   const server = serve({ fetch: app.fetch, port: config.port }, () => {
     log("info", "api_listening", `API listening on port ${config.port}`, {
       port: config.port,
     });
-    log("info", "metrics_listening", "Metrics listening on port 9090", {
-      port: 9090,
+    log("info", "metrics_listening", `Metrics listening on port ${config.metricsPort}`, {
+      port: config.metricsPort,
       path: "/metrics",
     });
   });

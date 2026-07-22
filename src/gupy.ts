@@ -1,5 +1,6 @@
 import type { AppConfig } from "./config.js";
 import { buildJobId, type NormalizedJob } from "./jobs.js";
+import { log } from "./logger.js";
 
 const STEFANINI_COMPANY = "stefanini";
 
@@ -68,9 +69,14 @@ async function fetchJobsPage(): Promise<GupyJob[]> {
 }
 
 export async function fetchAllJobs(_config: AppConfig): Promise<GupyJob[]> {
-  console.log(`Fetching Gupy jobs company=${STEFANINI_COMPANY}`);
+  log("info", "gupy_jobs_fetching", "Fetching Gupy jobs", {
+    company: STEFANINI_COMPANY,
+  });
   const jobs = await fetchJobsPage();
-  console.log(`Gupy jobs company=${STEFANINI_COMPANY} total=${jobs.length}`);
+  log("info", "gupy_jobs_fetched", "Fetched Gupy jobs", {
+    company: STEFANINI_COMPANY,
+    total: jobs.length,
+  });
 
   return jobs;
 }
