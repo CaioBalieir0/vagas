@@ -2,6 +2,7 @@ import "dotenv/config";
 
 export interface AppConfig {
   port: number;
+  metricsPort: number;
   databaseUrl: string;
   timezone: string;
   oracleDomain: string;
@@ -39,6 +40,7 @@ export function loadConfig(): AppConfig {
 
   return {
     port: readNumber("PORT", 3000),
+    metricsPort: readNumber("METRICS_PORT", 9090),
     databaseUrl,
     timezone: process.env.TZ || "America/Sao_Paulo",
     oracleDomain: process.env.ORACLE_DOMAIN || "eeho.fa.us2.oraclecloud.com",

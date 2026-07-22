@@ -13,6 +13,26 @@ function formatJob(job: NormalizedJob): string {
   ].join("\n");
 }
 
+function formatCompanyHeader(company: string): string {
+  return `=== ${company.toUpperCase()} ===`;
+}
+
+function formatJobsByCompany(jobs: NormalizedJob[]): string {
+  const jobsByCompany = new Map<string, NormalizedJob[]>();
+
+  for (const job of jobs) {
+    const companyJobs = jobsByCompany.get(job.company) ?? [];
+    companyJobs.push(job);
+    jobsByCompany.set(job.company, companyJobs);
+  }
+
+  return Array.from(jobsByCompany.entries())
+    .map(([company, companyJobs]) =>
+      [formatCompanyHeader(company), "", companyJobs.map(formatJob).join("\n\n---\n\n")].join("\n"),
+    )
+    .join("\n\n");
+}
+
 export function buildNewJobsEmailSubject(jobs: NormalizedJob[]): string {
   const counts = new Map<string, number>();
 
@@ -43,7 +63,7 @@ export async function sendNewJobsEmail(
   const text = [
     `Foram encontradas ${jobs.length} vaga(s) nova(s).`,
     "",
-    jobs.map(formatJob).join("\n\n---\n\n"),
+    formatJobsByCompany(jobs),
   ].join("\n");
 
   const { error } = await resend.emails.send({

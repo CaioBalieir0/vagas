@@ -1,5 +1,6 @@
 import type { AppConfig } from "./config.js";
 import { buildJobId, type NormalizedJob } from "./jobs.js";
+import { log } from "./logger.js";
 
 const EMBRAER_COMPANY = "embraer";
 const EMBRAER_COMPANY_ID = "3LOuTjakpf9YrBW1iRb9";
@@ -75,18 +76,23 @@ export async function fetchAllJobs(config: AppConfig): Promise<EmbraerJob[]> {
   let total: number | null = null;
 
   while (true) {
-    console.log(`Fetching Embraer jobs offset=${offset}`);
+    log("info", "embraer_jobs_page_fetching", "Fetching Embraer jobs page", {
+      offset,
+    });
     const page = await fetchJobsPage(config, offset);
 
     if (total === null) {
       total = page.total;
-      console.log(`Embraer jobs total=${total ?? "unknown"}`);
+      log("info", "embraer_jobs_total_found", "Embraer jobs total found", {
+        total: total ?? "unknown",
+      });
     }
 
     allJobs.push(...page.jobs);
-    console.log(
-      `Embraer jobs page_count=${page.jobs.length} accumulated=${allJobs.length}`,
-    );
+    log("info", "embraer_jobs_page_fetched", "Fetched Embraer jobs page", {
+      pageCount: page.jobs.length,
+      accumulated: allJobs.length,
+    });
 
     if (page.jobs.length === 0) break;
     if (total !== null && allJobs.length >= total) break;

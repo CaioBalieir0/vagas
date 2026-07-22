@@ -5,8 +5,9 @@ type LogData = Record<string, unknown>;
 const isProduction = process.env.NODE_ENV === "production";
 
 const loggerOptions: LoggerOptions = {
+  base: null,
   messageKey: "message",
-  timestamp: () => `,"timestamp":"${new Date().toISOString()}"`,
+  timestamp: () => `,"ts":"${new Date().toISOString()}"`,
   formatters: {
     level(label) {
       return { level: label };
@@ -30,7 +31,7 @@ function createLogger(stream?: DestinationStream) {
       options: {
         colorize: true,
         translateTime: "SYS:standard",
-        timestampKey: "timestamp",
+        timestampKey: "ts",
         ignore: "pid,hostname",
       },
     }),
