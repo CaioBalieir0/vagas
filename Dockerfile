@@ -21,4 +21,5 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 COPY --from=build /app/dist ./dist
 EXPOSE 3000
+EXPOSE 9090
 CMD ["node", "dist/src/index.js"]

@@ -18,6 +18,13 @@ import {
   normalizeJob as normalizeEmbraerJob,
 } from "./embraer.js";
 import type { NormalizedJob } from "./jobs.js";
+import { log } from "./logger.js";
+import {
+  jobsFoundTotal,
+  jobsNewTotal,
+  lastRunTimestamp,
+  setConsecutiveEmptyRuns,
+} from "./metrics.js";
 
 export type RunSource = "scheduled" | "manual";
 
@@ -154,7 +161,9 @@ export async function runScrape(
       await dependencies.sendNewJobsEmail(config, newJobs);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      console.error(`Email notification failed: ${message}`);
+      log("error", "email_notification_failed", "Email notification failed", {
+        error: message,
+      });
     }
   }
 
@@ -162,14 +171,25 @@ export async function runScrape(
 }
 
 export function createScrapeRunner(config: AppConfig, pool: Pool) {
+  let emptyRuns = 0;
+
   return createRunCoordinator(async (source) => {
-    console.log(`Scrape run started source=${source}`);
-
+    log("info", "scrape_run_started", "Scrape run started", { source });
     const result = await runScrape(config, pool);
+    const keyword = config.oracleKeyword ?? "all";
 
-    console.log(
-      `Scrape run finished source=${source} fetched=${result.fetched} saved=${result.saved}`,
-    );
+    jobsFoundTotal.inc({ keyword }, result.fetched);
+    jobsNewTotal.inc({ keyword }, result.saved);
+    lastRunTimestamp.set(Math.floor(Date.now() / 1000));
+
+    emptyRuns = result.saved === 0 ? emptyRuns + 1 : 0;
+    setConsecutiveEmptyRuns(emptyRuns);
+
+    log("info", "scrape_run_finished", "Scrape run finished", {
+      source,
+      fetched: result.fetched,
+      saved: result.saved,
+    });
     return result;
   });
 }

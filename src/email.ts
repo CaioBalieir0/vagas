@@ -1,5 +1,6 @@
 import { Resend } from "resend";
 import type { AppConfig } from "./config.js";
+import { log } from "./logger.js";
 import type { NormalizedJob } from "./jobs.js";
 
 function formatJob(job: NormalizedJob): string {
@@ -10,6 +11,26 @@ function formatJob(job: NormalizedJob): string {
     `Data: ${job.postedDate ?? "N/A"}`,
     `Link: ${job.jobUrl}`,
   ].join("\n");
+}
+
+function formatCompanyHeader(company: string): string {
+  return `=== ${company.toUpperCase()} ===`;
+}
+
+function formatJobsByCompany(jobs: NormalizedJob[]): string {
+  const jobsByCompany = new Map<string, NormalizedJob[]>();
+
+  for (const job of jobs) {
+    const companyJobs = jobsByCompany.get(job.company) ?? [];
+    companyJobs.push(job);
+    jobsByCompany.set(job.company, companyJobs);
+  }
+
+  return Array.from(jobsByCompany.entries())
+    .map(([company, companyJobs]) =>
+      [formatCompanyHeader(company), "", companyJobs.map(formatJob).join("\n\n---\n\n")].join("\n"),
+    )
+    .join("\n\n");
 }
 
 export function buildNewJobsEmailSubject(jobs: NormalizedJob[]): string {
@@ -33,7 +54,7 @@ export async function sendNewJobsEmail(
   if (jobs.length === 0) return;
 
   if (!config.resendApiKey || !config.emailFrom) {
-    console.log("Email skipped: RESEND_API_KEY or EMAIL_FROM is not configured");
+    log("info", "email_skipped", "Email skipped", { reason: "missing_resend_configuration" });
     return;
   }
 
@@ -42,7 +63,7 @@ export async function sendNewJobsEmail(
   const text = [
     `Foram encontradas ${jobs.length} vaga(s) nova(s).`,
     "",
-    jobs.map(formatJob).join("\n\n---\n\n"),
+    formatJobsByCompany(jobs),
   ].join("\n");
 
   const { error } = await resend.emails.send({
@@ -56,5 +77,5 @@ export async function sendNewJobsEmail(
     throw new Error(error.message);
   }
 
-  console.log(`Email sent to ${config.emailTo} jobs=${jobs.length}`);
+  log("info", "email_sent", "Email sent", { to: config.emailTo, jobs: jobs.length });
 }

@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Oracle Scraper
+    orgId: 1
+    folder: Oracle Scraper
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
