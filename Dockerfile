@@ -10,7 +10,6 @@ RUN corepack enable
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
 COPY src ./src
-COPY oracle.ts ./
 RUN pnpm build
 
 FROM node:22-alpine AS runtime
