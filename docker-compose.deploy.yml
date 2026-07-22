@@ -1,3 +1,4 @@
+## Production deploy compose. Touch this file to force infra upload when needed.
 services:
   api:
     container_name: vagas-api
