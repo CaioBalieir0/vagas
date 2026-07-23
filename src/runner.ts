@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import type { AppConfig } from "./config.js";
 import {
   ensureSchema as ensureDatabaseSchema,
-  saveNewJobs as saveNewJobsToDatabase,
+  syncJobs as syncJobsToDatabase,
 } from "./database.js";
 import { sendNewJobsEmail as sendNewJobsEmailNotification } from "./email.js";
 import {
@@ -21,7 +21,7 @@ import {
   fetchAllJobs as fetchAllTeknoJobs,
   normalizeJob as normalizeTeknoJob,
 } from "./tekno.js";
-import type { NormalizedJob } from "./jobs.js";
+import type { JobSource, NormalizedJob } from "./jobs.js";
 import { log } from "./logger.js";
 import {
   jobsFoundTotal,
@@ -126,7 +126,11 @@ export interface ScrapeDependencies {
   fetchGupyJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   fetchEmbraerJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   fetchTeknoJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
-  saveNewJobs: (pool: Pool, jobs: NormalizedJob[]) => Promise<NormalizedJob[]>;
+  syncJobs: (
+    pool: Pool,
+    jobs: NormalizedJob[],
+    syncedSources: JobSource[],
+  ) => Promise<NormalizedJob[]>;
   sendNewJobsEmail: (config: AppConfig, jobs: NormalizedJob[]) => Promise<void>;
 }
 
@@ -148,7 +152,7 @@ const defaultScrapeDependencies: ScrapeDependencies = {
     const teknoJobs = await fetchAllTeknoJobs(config);
     return teknoJobs.map(normalizeTeknoJob);
   },
-  saveNewJobs: saveNewJobsToDatabase,
+  syncJobs: syncJobsToDatabase,
   sendNewJobsEmail: sendNewJobsEmailNotification,
 };
 
@@ -164,7 +168,12 @@ export async function runScrape(
   const embraerJobs = await dependencies.fetchEmbraerJobs(config);
   const teknoJobs = await dependencies.fetchTeknoJobs(config);
   const jobs = [...oracleJobs, ...gupyJobs, ...embraerJobs, ...teknoJobs];
-  const newJobs = await dependencies.saveNewJobs(pool, jobs);
+  const newJobs = await dependencies.syncJobs(pool, jobs, [
+    "oracle",
+    "gupy",
+    "izirh",
+    "mindsight",
+  ]);
 
   if (newJobs.length > 0) {
     try {

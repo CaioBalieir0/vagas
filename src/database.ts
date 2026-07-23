@@ -58,40 +58,71 @@ export async function listJobs(pool: Pool): Promise<NormalizedJob[]> {
   }));
 }
 
-export async function saveNewJobs(
+export async function syncJobs(
   pool: Pool,
   jobs: NormalizedJob[],
+  syncedSources: JobSource[],
 ): Promise<NormalizedJob[]> {
-  const newJobs: NormalizedJob[] = [];
+  const uniqueJobs = Array.from(new Map(jobs.map((job) => [job.id, job])).values());
+  const sources = Array.from(new Set(syncedSources));
 
-  for (const job of jobs) {
-    const result = await pool.query(
+  if (sources.length === 0) return [];
+
+  await pool.query("BEGIN");
+
+  try {
+    const existingResult = await pool.query<{ id: string }>(
+      "SELECT id FROM jobs WHERE source = ANY($1::text[])",
+      [sources],
+    );
+    const existingIds = new Set(existingResult.rows.map((row) => row.id));
+    const newJobs = uniqueJobs.filter((job) => !existingIds.has(job.id));
+
+    await pool.query(
       `INSERT INTO jobs
-        (source, company, external_id, title, location, country, posted_date, description, hot_job, trending, job_url, id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        (id, source, company, external_id, title, location, country, posted_date, description, hot_job, trending, job_url)
+       SELECT * FROM unnest(
+         $1::text[],
+         $2::text[],
+         $3::text[],
+         $4::text[],
+         $5::text[],
+         $6::text[],
+         $7::text[],
+         $8::text[],
+         $9::text[],
+         $10::boolean[],
+         $11::boolean[],
+         $12::text[]
+       )
        ON CONFLICT (source, company, external_id) DO NOTHING`,
       [
-        job.source,
-        job.company,
-        job.externalId,
-        job.title,
-        job.location,
-        job.country,
-        job.postedDate,
-        job.description,
-        job.hotJob,
-        job.trending,
-        job.jobUrl,
-        job.id,
+        uniqueJobs.map((job) => job.id),
+        uniqueJobs.map((job) => job.source),
+        uniqueJobs.map((job) => job.company),
+        uniqueJobs.map((job) => job.externalId),
+        uniqueJobs.map((job) => job.title),
+        uniqueJobs.map((job) => job.location),
+        uniqueJobs.map((job) => job.country),
+        uniqueJobs.map((job) => job.postedDate),
+        uniqueJobs.map((job) => job.description),
+        uniqueJobs.map((job) => job.hotJob),
+        uniqueJobs.map((job) => job.trending),
+        uniqueJobs.map((job) => job.jobUrl),
       ],
     );
 
-    if (result.rowCount === 1) {
-      newJobs.push(job);
-    }
-  }
+    await pool.query(
+      "DELETE FROM jobs WHERE source = ANY($1::text[]) AND NOT (id = ANY($2::text[]))",
+      [sources, uniqueJobs.map((job) => job.id)],
+    );
 
-  return newJobs;
+    await pool.query("COMMIT");
+    return newJobs;
+  } catch (error) {
+    await pool.query("ROLLBACK");
+    throw error;
+  }
 }
 
 export async function checkDatabase(pool: Pool): Promise<boolean> {
