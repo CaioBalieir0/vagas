@@ -28,7 +28,7 @@
       "id": 2,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "showPercentChange": false, "textMode": "auto", "wideLayout": true },
       "targets": [
-        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum(scraper_api_errors_total)", "refId": "A" }
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum(scraper_api_errors_total) or vector(0)", "refId": "A" }
       ],
       "title": "Total de erros de API",
       "type": "stat"
@@ -42,7 +42,7 @@
       "targets": [
         { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "rate(scraper_api_duration_seconds_sum[5m]) / rate(scraper_api_duration_seconds_count[5m])", "legendFormat": "media", "refId": "A" }
       ],
-      "title": "Tempo medio da API Oracle",
+      "title": "Tempo médio da API de Vagas",
       "type": "timeseries"
     },
     {
@@ -54,7 +54,7 @@
       "targets": [
         { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "scraper_last_run_timestamp * 1000", "refId": "A" }
       ],
-      "title": "Ultima execucao bem-sucedida",
+      "title": "Ultima execução bem-sucedida",
       "type": "stat"
     },
     {
@@ -66,8 +66,56 @@
       "targets": [
         { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "scraper_consecutive_empty_runs", "refId": "A" }
       ],
-      "title": "Execucoes vazias consecutivas",
+      "title": "Execuções vazias consecutivas",
       "type": "gauge"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "fillOpacity": 10, "lineInterpolation": "linear", "lineWidth": 2, "pointSize": 5, "showPoints": "never", "spanNulls": false }, "unit": "percent" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "id": 6,
+      "options": { "legend": { "calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_project=\"vagas\", name!=\"\"}[1m])) * 100", "legendFormat": "{{name}}", "refId": "A" }
+      ],
+      "title": "CPU por container",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "fillOpacity": 10, "lineInterpolation": "linear", "lineWidth": 2, "pointSize": 5, "showPoints": "never", "spanNulls": false }, "unit": "bytes" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "id": 7,
+      "options": { "legend": { "calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "container_memory_usage_bytes{container_label_com_docker_compose_project=\"vagas\", name!=\"\"}", "legendFormat": "{{name}}", "refId": "A" }
+      ],
+      "title": "RAM por container",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "fillOpacity": 10, "lineInterpolation": "linear", "lineWidth": 2, "pointSize": 5, "showPoints": "never", "spanNulls": false }, "unit": "Bps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 22 },
+      "id": 8,
+      "options": { "legend": { "calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum by (name) (rate(container_network_receive_bytes_total{container_label_com_docker_compose_project=\"vagas\", name!=\"\"}[1m]))", "legendFormat": "{{name}}", "refId": "A" }
+      ],
+      "title": "Network recebido por container",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "palette-classic" }, "custom": { "drawStyle": "line", "fillOpacity": 10, "lineInterpolation": "linear", "lineWidth": 2, "pointSize": 5, "showPoints": "never", "spanNulls": false }, "unit": "Bps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 22 },
+      "id": 9,
+      "options": { "legend": { "calcs": ["lastNotNull"], "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "datasource": { "type": "prometheus", "uid": "Prometheus" }, "expr": "sum by (name) (rate(container_network_transmit_bytes_total{container_label_com_docker_compose_project=\"vagas\", name!=\"\"}[1m]))", "legendFormat": "{{name}}", "refId": "A" }
+      ],
+      "title": "Network enviado por container",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",
@@ -79,6 +127,6 @@
   "timezone": "browser",
   "title": "Oracle Jobs Scraper",
   "uid": "oracle-jobs-scraper",
-  "version": 1,
+  "version": 2,
   "weekStart": ""
 }

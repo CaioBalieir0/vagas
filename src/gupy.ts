@@ -2,7 +2,21 @@ import type { AppConfig } from "./config.js";
 import { buildJobId, type NormalizedJob } from "./jobs.js";
 import { log } from "./logger.js";
 
-const STEFANINI_COMPANY = "stefanini";
+type GupyCompany = "stefanini" | "topazbrasil";
+
+interface GupyCompanyConfig {
+  slug: GupyCompany;
+}
+
+interface GupyCompanyJob {
+  company: GupyCompany;
+  job: GupyJob;
+}
+
+const GUPY_COMPANIES: GupyCompanyConfig[] = [
+  { slug: "stefanini" },
+  { slug: "topazbrasil" },
+];
 
 export interface GupyJob {
   id: string | number;
@@ -44,6 +58,43 @@ function buildLocation(job: GupyJob): string | null {
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
+function normalizeText(value: string | null | undefined): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function isRemoteJob(job: GupyJob): boolean {
+  const workplaceType = normalizeText(job.workplace?.workplaceType);
+  const location = normalizeText(buildLocation(job));
+  const title = normalizeText(job.name ?? job.title);
+
+  return (
+    workplaceType.includes("remote") ||
+    workplaceType.includes("remoto") ||
+    location.includes("remote") ||
+    location.includes("remoto") ||
+    title.includes("remote") ||
+    title.includes("remoto")
+  );
+}
+
+function isSaoPauloJob(job: GupyJob): boolean {
+  const city = normalizeText(job.city ?? job.workplace?.address?.city);
+  const location = normalizeText(buildLocation(job));
+
+  return city === "sao paulo" || location.includes("sao paulo");
+}
+
+function shouldIncludeCompanyJob(company: GupyCompany, job: GupyJob): boolean {
+  if (company !== "topazbrasil") {
+    return true;
+  }
+
+  return isRemoteJob(job) || isSaoPauloJob(job);
+}
+
 export function extractJobsFromHtml(html: string): GupyJob[] {
   const match = html.match(
     /<script id="__NEXT_DATA__" type="application\/json">(.*?)<\/script>/,
@@ -57,8 +108,8 @@ export function extractJobsFromHtml(html: string): GupyJob[] {
   return data.props?.pageProps?.jobs ?? [];
 }
 
-async function fetchJobsPage(): Promise<GupyJob[]> {
-  const url = `https://${STEFANINI_COMPANY}.gupy.io/`;
+async function fetchJobsPage(company: GupyCompany): Promise<GupyJob[]> {
+  const url = `https://${company}.gupy.io/`;
   const response = await fetch(url, { headers: { accept: "application/json" } });
 
   if (!response.ok) {
@@ -68,26 +119,41 @@ async function fetchJobsPage(): Promise<GupyJob[]> {
   return extractJobsFromHtml(await response.text());
 }
 
-export async function fetchAllJobs(_config: AppConfig): Promise<GupyJob[]> {
-  log("info", "gupy_jobs_fetching", "Fetching Gupy jobs", {
-    company: STEFANINI_COMPANY,
-  });
-  const jobs = await fetchJobsPage();
-  log("info", "gupy_jobs_fetched", "Fetched Gupy jobs", {
-    company: STEFANINI_COMPANY,
-    total: jobs.length,
-  });
+export async function fetchAllJobs(
+  _config: AppConfig,
+): Promise<GupyCompanyJob[]> {
+  const allJobs: GupyCompanyJob[] = [];
 
-  return jobs;
+  for (const company of GUPY_COMPANIES) {
+    log("info", "gupy_jobs_fetching", "Fetching Gupy jobs", {
+      company: company.slug,
+    });
+
+    const jobs = await fetchJobsPage(company.slug);
+
+    log("info", "gupy_jobs_fetched", "Fetched Gupy jobs", {
+      company: company.slug,
+      total: jobs.length,
+    });
+
+    allJobs.push(
+      ...jobs
+        .filter((job) => shouldIncludeCompanyJob(company.slug, job))
+        .map((job) => ({ company: company.slug, job })),
+    );
+  }
+
+  return allJobs;
 }
 
-export function normalizeJob(job: GupyJob): NormalizedJob {
+export function normalizeJob(companyJob: GupyCompanyJob): NormalizedJob {
+  const { company, job } = companyJob;
   const externalId = String(job.id);
 
   return {
-    id: buildJobId("gupy", STEFANINI_COMPANY, externalId),
+    id: buildJobId("gupy", company, externalId),
     source: "gupy",
-    company: STEFANINI_COMPANY,
+    company,
     externalId,
     title: job.name ?? job.title ?? "Untitled",
     location: buildLocation(job),
@@ -98,6 +164,6 @@ export function normalizeJob(job: GupyJob): NormalizedJob {
     trending: false,
     jobUrl:
       job.jobUrl ??
-      `https://${STEFANINI_COMPANY}.gupy.io/jobs/${externalId}?jobBoardSource=gupy_public_page`,
+      `https://${company}.gupy.io/jobs/${externalId}?jobBoardSource=gupy_public_page`,
   };
 }
