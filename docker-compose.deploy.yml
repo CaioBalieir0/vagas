@@ -15,9 +15,7 @@ services:
       postgres:
         condition: service_healthy
     networks:
-      monitoring:
-        aliases:
-          - scraper
+      - monitoring
     logging:
       driver: json-file
       options:
@@ -52,76 +50,8 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  alloy:
-    container_name: vagas-alloy
-    image: grafana/alloy:latest
-    restart: unless-stopped
-    mem_limit: 128m
-    cpus: 0.25
-    pids_limit: 64
-    env_file:
-      - .env
-    command:
-      - run
-      - --server.http.listen-addr=0.0.0.0:12345
-      - --storage.path=/var/lib/alloy/data
-      - /etc/alloy/config.alloy
-    configs:
-      - source: alloy_config
-        target: /etc/alloy/config.alloy
-    volumes:
-      - alloy_data:/var/lib/alloy/data
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks:
-      - monitoring
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-configs:
-  alloy_config:
-    content: |
-      discovery.docker "containers" {
-        host = "unix:///var/run/docker.sock"
-      }
-
-      discovery.relabel "containers" {
-        targets = discovery.docker.containers.targets
-
-        rule {
-          source_labels = ["__meta_docker_container_name"]
-          regex         = "/(.*)"
-          target_label  = "container"
-        }
-
-        rule {
-          source_labels = ["__meta_docker_container_log_stream"]
-          target_label  = "stream"
-        }
-      }
-
-      loki.source.docker "containers" {
-        host       = "unix:///var/run/docker.sock"
-        targets    = discovery.relabel.containers.output
-        forward_to = [loki.write.grafana_cloud.receiver]
-      }
-
-      loki.write "grafana_cloud" {
-        endpoint {
-          url = sys.env("GRAFANA_LOKI_URL")
-
-          basic_auth {
-            username = sys.env("GRAFANA_LOKI_USER")
-            password = sys.env("GRAFANA_LOKI_TOKEN")
-          }
-        }
-      }
-
 volumes:
   postgres_data:
-  alloy_data:
 
 networks:
   monitoring:
