@@ -25,6 +25,10 @@ import {
   fetchAllJobs as fetchAllLiebherrJobs,
   normalizeJob as normalizeLiebherrJob,
 } from "./liebherr.js";
+import {
+  fetchAllJobs as fetchAllAshbyJobs,
+  normalizeJob as normalizeAshbyJob,
+} from "./ashby.js";
 import type { JobSource, NormalizedJob } from "./jobs.js";
 import { log } from "./logger.js";
 import {
@@ -131,6 +135,7 @@ export interface ScrapeDependencies {
   fetchEmbraerJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   fetchTeknoJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   fetchLiebherrJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
+  fetchAshbyJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   syncJobs: (
     pool: Pool,
     jobs: NormalizedJob[],
@@ -161,6 +166,10 @@ const defaultScrapeDependencies: ScrapeDependencies = {
     const liebherrJobs = await fetchAllLiebherrJobs(config);
     return liebherrJobs.map(normalizeLiebherrJob);
   },
+  fetchAshbyJobs: async (config) => {
+    const ashbyJobs = await fetchAllAshbyJobs(config);
+    return ashbyJobs.map(normalizeAshbyJob);
+  },
   syncJobs: syncJobsToDatabase,
   sendNewJobsEmail: sendNewJobsEmailNotification,
 };
@@ -177,13 +186,22 @@ export async function runScrape(
   const embraerJobs = await dependencies.fetchEmbraerJobs(config);
   const teknoJobs = await dependencies.fetchTeknoJobs(config);
   const liebherrJobs = await dependencies.fetchLiebherrJobs(config);
-  const jobs = [...oracleJobs, ...gupyJobs, ...embraerJobs, ...teknoJobs, ...liebherrJobs];
+  const ashbyJobs = await dependencies.fetchAshbyJobs(config);
+  const jobs = [
+    ...oracleJobs,
+    ...gupyJobs,
+    ...embraerJobs,
+    ...teknoJobs,
+    ...liebherrJobs,
+    ...ashbyJobs,
+  ];
   const newJobs = await dependencies.syncJobs(pool, jobs, [
     "oracle",
     "gupy",
     "izirh",
     "mindsight",
     "liebherr",
+    "ashby",
   ]);
 
   if (newJobs.length > 0) {
