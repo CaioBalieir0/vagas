@@ -89,6 +89,6 @@ jobs:
             if [ ! -f .env ]; then
               cp .env.example .env
             fi
-            docker compose -f docker-compose.deploy.yml pull api alloy
+            docker compose -f docker-compose.deploy.yml pull api
             docker image prune -af --filter "until=24h"
             docker compose -f docker-compose.deploy.yml up -d --remove-orphans
