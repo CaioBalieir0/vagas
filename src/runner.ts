@@ -149,6 +149,12 @@ export interface ScrapeDependencies {
   sendNewJobsEmail: (config: AppConfig, jobs: NormalizedJob[]) => Promise<void>;
 }
 
+interface SourceFetch {
+  name: string;
+  source: JobSource;
+  fetchJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
+}
+
 const defaultScrapeDependencies: ScrapeDependencies = {
   ensureSchema: ensureDatabaseSchema,
   fetchOracleJobs: async (config) => {
@@ -183,6 +189,26 @@ const defaultScrapeDependencies: ScrapeDependencies = {
   sendNewJobsEmail: sendNewJobsEmailNotification,
 };
 
+async function fetchSourceJobs(
+  config: AppConfig,
+  sourceFetch: SourceFetch,
+): Promise<{ jobs: NormalizedJob[]; syncedSource: JobSource | null }> {
+  try {
+    return {
+      jobs: await sourceFetch.fetchJobs(config),
+      syncedSource: sourceFetch.source,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log("error", `${sourceFetch.name}_jobs_failed`, `Failed to fetch ${sourceFetch.name} jobs`, {
+      source: sourceFetch.source,
+      error: message,
+    });
+
+    return { jobs: [], syncedSource: null };
+  }
+}
+
 export async function runScrape(
   config: AppConfig,
   pool: Pool,
@@ -190,31 +216,29 @@ export async function runScrape(
 ): Promise<{ fetched: number; saved: number }> {
   await dependencies.ensureSchema(pool);
 
-  const oracleJobs = await dependencies.fetchOracleJobs(config);
-  const gupyJobs = await dependencies.fetchGupyJobs(config);
-  const embraerJobs = await dependencies.fetchEmbraerJobs(config);
-  const teknoJobs = await dependencies.fetchTeknoJobs(config);
-  const liebherrJobs = await dependencies.fetchLiebherrJobs(config);
-  const ashbyJobs = await dependencies.fetchAshbyJobs(config);
-  const workdayJobs = await dependencies.fetchWorkdayJobs(config);
-  const jobs = [
-    ...oracleJobs,
-    ...gupyJobs,
-    ...embraerJobs,
-    ...teknoJobs,
-    ...liebherrJobs,
-    ...ashbyJobs,
-    ...workdayJobs,
+  const sourceFetches: SourceFetch[] = [
+    { name: "oracle", source: "oracle", fetchJobs: dependencies.fetchOracleJobs },
+    { name: "gupy", source: "gupy", fetchJobs: dependencies.fetchGupyJobs },
+    { name: "embraer", source: "izirh", fetchJobs: dependencies.fetchEmbraerJobs },
+    { name: "tekno", source: "mindsight", fetchJobs: dependencies.fetchTeknoJobs },
+    { name: "liebherr", source: "liebherr", fetchJobs: dependencies.fetchLiebherrJobs },
+    { name: "ashby", source: "ashby", fetchJobs: dependencies.fetchAshbyJobs },
+    { name: "workday", source: "workday", fetchJobs: dependencies.fetchWorkdayJobs },
   ];
-  const newJobs = await dependencies.syncJobs(pool, jobs, [
-    "oracle",
-    "gupy",
-    "izirh",
-    "mindsight",
-    "liebherr",
-    "ashby",
-    "workday",
-  ]);
+
+  const jobs: NormalizedJob[] = [];
+  const syncedSources: JobSource[] = [];
+
+  for (const sourceFetch of sourceFetches) {
+    const result = await fetchSourceJobs(config, sourceFetch);
+    jobs.push(...result.jobs);
+
+    if (result.syncedSource) {
+      syncedSources.push(result.syncedSource);
+    }
+  }
+
+  const newJobs = await dependencies.syncJobs(pool, jobs, syncedSources);
 
   if (newJobs.length > 0) {
     try {
