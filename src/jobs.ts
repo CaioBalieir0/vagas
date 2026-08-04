@@ -5,7 +5,8 @@ export type JobSource =
   | "mindsight"
   | "liebherr"
   | "ashby"
-  | "workday";
+  | "workday"
+  | "jnj";
 
 export interface NormalizedJob {
   id: string;
