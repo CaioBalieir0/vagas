@@ -37,6 +37,10 @@ import {
   fetchAllJobs as fetchAllJnjJobs,
   normalizeJob as normalizeJnjJob,
 } from "./jnj.js";
+import {
+  fetchAllJobs as fetchAllDanfossJobs,
+  normalizeJob as normalizeDanfossJob,
+} from "./danfoss.js";
 import type { JobSource, NormalizedJob } from "./jobs.js";
 import { log } from "./logger.js";
 import {
@@ -146,6 +150,7 @@ export interface ScrapeDependencies {
   fetchAshbyJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   fetchWorkdayJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   fetchJnjJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
+  fetchDanfossJobs: (config: AppConfig) => Promise<NormalizedJob[]>;
   syncJobs: (
     pool: Pool,
     jobs: NormalizedJob[],
@@ -194,6 +199,10 @@ const defaultScrapeDependencies: ScrapeDependencies = {
     const jnjJobs = await fetchAllJnjJobs(config);
     return jnjJobs.map(normalizeJnjJob);
   },
+  fetchDanfossJobs: async (config) => {
+    const danfossJobs = await fetchAllDanfossJobs(config);
+    return danfossJobs.map(normalizeDanfossJob);
+  },
   syncJobs: syncJobsToDatabase,
   sendNewJobsEmail: sendNewJobsEmailNotification,
 };
@@ -234,6 +243,7 @@ export async function runScrape(
     { name: "ashby", source: "ashby", fetchJobs: dependencies.fetchAshbyJobs },
     { name: "workday", source: "workday", fetchJobs: dependencies.fetchWorkdayJobs },
     { name: "jnj", source: "jnj", fetchJobs: dependencies.fetchJnjJobs },
+    { name: "danfoss", source: "danfoss", fetchJobs: dependencies.fetchDanfossJobs },
   ];
 
   const jobs: NormalizedJob[] = [];
