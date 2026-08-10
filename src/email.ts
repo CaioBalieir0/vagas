@@ -33,7 +33,14 @@ function formatJobsByCompany(jobs: NormalizedJob[]): string {
     .join("\n\n");
 }
 
-export function buildNewJobsEmailSubject(jobs: NormalizedJob[]): string {
+function formatFailedSources(failedSources: string[]): string {
+  return [`Fontes que falharam:`, failedSources.join(", ")].join("\n");
+}
+
+export function buildNewJobsEmailSubject(
+  jobs: NormalizedJob[],
+  failedSources: string[] = [],
+): string {
   const counts = new Map<string, number>();
 
   for (const job of jobs) {
@@ -44,14 +51,23 @@ export function buildNewJobsEmailSubject(jobs: NormalizedJob[]): string {
     .map(([company, count]) => `${count} ${company}`)
     .join(", ");
 
+  if (jobs.length === 0) {
+    return `Falha ao consultar vagas: ${failedSources.join(", ")}`;
+  }
+
+  if (failedSources.length > 0) {
+    return `Novas vagas encontradas: ${summary}; falhas: ${failedSources.join(", ")}`;
+  }
+
   return `Novas vagas encontradas: ${summary}`;
 }
 
 export async function sendNewJobsEmail(
   config: AppConfig,
   jobs: NormalizedJob[],
+  failedSources: string[] = [],
 ): Promise<void> {
-  if (jobs.length === 0) return;
+  if (jobs.length === 0 && failedSources.length === 0) return;
 
   if (!config.resendApiKey || !config.emailFrom) {
     log("info", "email_skipped", "Email skipped", { reason: "missing_resend_configuration" });
@@ -59,12 +75,22 @@ export async function sendNewJobsEmail(
   }
 
   const resend = new Resend(config.resendApiKey);
-  const subject = buildNewJobsEmailSubject(jobs);
-  const text = [
-    `Foram encontradas ${jobs.length} vaga(s) nova(s).`,
-    "",
-    formatJobsByCompany(jobs),
-  ].join("\n");
+  const subject = buildNewJobsEmailSubject(jobs, failedSources);
+  const textSections: string[] = [];
+
+  if (jobs.length > 0) {
+    textSections.push(`Foram encontradas ${jobs.length} vaga(s) nova(s).`, "", formatJobsByCompany(jobs));
+  }
+
+  if (failedSources.length > 0) {
+    if (textSections.length > 0) {
+      textSections.push("");
+    }
+
+    textSections.push(formatFailedSources(failedSources));
+  }
+
+  const text = textSections.join("\n");
 
   const { error } = await resend.emails.send({
     from: config.emailFrom,
@@ -77,5 +103,9 @@ export async function sendNewJobsEmail(
     throw new Error(error.message);
   }
 
-  log("info", "email_sent", "Email sent", { to: config.emailTo, jobs: jobs.length });
+  log("info", "email_sent", "Email sent", {
+    to: config.emailTo,
+    jobs: jobs.length,
+    failedSources: failedSources.length,
+  });
 }

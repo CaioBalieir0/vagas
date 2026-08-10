@@ -156,7 +156,11 @@ export interface ScrapeDependencies {
     jobs: NormalizedJob[],
     syncedSources: JobSource[],
   ) => Promise<NormalizedJob[]>;
-  sendNewJobsEmail: (config: AppConfig, jobs: NormalizedJob[]) => Promise<void>;
+  sendNewJobsEmail: (
+    config: AppConfig,
+    jobs: NormalizedJob[],
+    failedSources: string[],
+  ) => Promise<void>;
 }
 
 interface SourceFetch {
@@ -210,11 +214,12 @@ const defaultScrapeDependencies: ScrapeDependencies = {
 async function fetchSourceJobs(
   config: AppConfig,
   sourceFetch: SourceFetch,
-): Promise<{ jobs: NormalizedJob[]; syncedSource: JobSource | null }> {
+): Promise<{ jobs: NormalizedJob[]; syncedSource: JobSource | null; failedSource: string | null }> {
   try {
     return {
       jobs: await sourceFetch.fetchJobs(config),
       syncedSource: sourceFetch.source,
+      failedSource: null,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -223,7 +228,7 @@ async function fetchSourceJobs(
       error: message,
     });
 
-    return { jobs: [], syncedSource: null };
+    return { jobs: [], syncedSource: null, failedSource: sourceFetch.name };
   }
 }
 
@@ -248,6 +253,7 @@ export async function runScrape(
 
   const jobs: NormalizedJob[] = [];
   const syncedSources: JobSource[] = [];
+  const failedSources: string[] = [];
 
   for (const sourceFetch of sourceFetches) {
     const result = await fetchSourceJobs(config, sourceFetch);
@@ -256,13 +262,17 @@ export async function runScrape(
     if (result.syncedSource) {
       syncedSources.push(result.syncedSource);
     }
+
+    if (result.failedSource) {
+      failedSources.push(result.failedSource);
+    }
   }
 
   const newJobs = await dependencies.syncJobs(pool, jobs, syncedSources);
 
-  if (newJobs.length > 0) {
+  if (newJobs.length > 0 || failedSources.length > 0) {
     try {
-      await dependencies.sendNewJobsEmail(config, newJobs);
+      await dependencies.sendNewJobsEmail(config, newJobs, failedSources);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       log("error", "email_notification_failed", "Email notification failed", {
