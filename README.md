@@ -43,7 +43,7 @@ O runner consulta cada fonte integrada, transforma os resultados para o tipo `No
 
 ## Fontes de Vagas
 
-O projeto possui integrações para fontes baseadas em Oracle, Gupy, Embraer, Tekno/Mindsight, Liebherr, Ashby, Workday e Danfoss. Cada integração é responsável por buscar os dados brutos e convertê-los para o modelo comum usado pela aplicação.
+O projeto possui integrações para fontes baseadas em Oracle, Gupy, Embraer, Tekno/Mindsight, Liebherr, Ashby, Workday, Danfoss e Prezensa. Cada integração é responsável por buscar os dados brutos e convertê-los para o modelo comum usado pela aplicação.
 
 ## Executando Localmente
 

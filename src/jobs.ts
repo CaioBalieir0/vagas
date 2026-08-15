@@ -7,7 +7,8 @@ export type JobSource =
   | "ashby"
   | "workday"
   | "jnj"
-  | "danfoss";
+  | "danfoss"
+  | "prezensa";
 
 export interface NormalizedJob {
   id: string;
