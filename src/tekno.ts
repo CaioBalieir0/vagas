@@ -3,8 +3,7 @@ import { buildJobId, type NormalizedJob } from "./jobs.js";
 import { log } from "./logger.js";
 
 const TEKNO_COMPANY = "Tekno";
-const TEKNO_LISTING_URL =
-  "https://oportunidades.mindsight.com.br/_next/data/MG5TbWPtxyuoQwdHva2-4/pt/tekno.json?tenant=tekno&page=1&city=Guaratinguet%C3%A1";
+const TEKNO_LISTING_URL = "https://oportunidades.mindsight.com.br/tekno";
 const TEKNO_PUBLIC_BASE_URL = "https://oportunidades.mindsight.com.br";
 
 export interface TeknoJob {
@@ -21,9 +20,24 @@ export interface TeknoJob {
 }
 
 interface TeknoJobsResponse {
-  pageProps?: {
-    publicJobPostings?: TeknoJob[];
+  props?: {
+    pageProps?: {
+      publicJobPostings?: TeknoJob[];
+    };
   };
+}
+
+export function extractJobsFromHtml(html: string): TeknoJob[] {
+  const match = html.match(
+    /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/,
+  );
+
+  if (!match) {
+    throw new Error("Tekno page does not include __NEXT_DATA__ jobs payload");
+  }
+
+  const data = JSON.parse(match[1]) as TeknoJobsResponse;
+  return data.props?.pageProps?.publicJobPostings ?? [];
 }
 
 function buildLocation(job: TeknoJob): string | null {
@@ -47,8 +61,8 @@ export async function fetchAllJobs(_config: AppConfig): Promise<TeknoJob[]> {
 
   const response = await fetch(TEKNO_LISTING_URL, {
     headers: {
-      accept: "application/json",
-      "accept-language": "pt-BR,pt;q=0.9",
+      accept: "text/html",
+      "accept-language": "en",
     },
   });
 
@@ -56,8 +70,7 @@ export async function fetchAllJobs(_config: AppConfig): Promise<TeknoJob[]> {
     throw new Error(`HTTP ${response.status} ${response.statusText} - ${TEKNO_LISTING_URL}`);
   }
 
-  const data = (await response.json()) as TeknoJobsResponse;
-  const jobs = data.pageProps?.publicJobPostings ?? [];
+  const jobs = extractJobsFromHtml(await response.text());
 
   log("info", "tekno_jobs_fetched", "Fetched Tekno jobs", {
     company: TEKNO_COMPANY,
