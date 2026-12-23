@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { JobSource, NormalizedJob } from "../jobs/job.js";
+import type { JobSource, NormalizedJob, SourceSyncState, SourceSyncStates } from "../jobs/job.js";
 
 export class JobRepository {
   constructor(private readonly pool: Pool) {}
@@ -22,7 +22,28 @@ export class JobRepository {
         found_at     TIMESTAMPTZ DEFAULT NOW(),
         UNIQUE (source, company, external_id)
       );
+      CREATE TABLE IF NOT EXISTS job_source_sync (
+        source          TEXT PRIMARY KEY,
+        status          TEXT NOT NULL,
+        last_success_at TIMESTAMPTZ,
+        error           TEXT
+      );
     `);
+  }
+
+  async listSourceStates(): Promise<SourceSyncStates> {
+    const result = await this.pool.query<{
+      source: JobSource;
+      status: SourceSyncState["status"];
+      last_success_at: Date | null;
+      error: string | null;
+    }>("SELECT source, status, last_success_at, error FROM job_source_sync");
+
+    return Object.fromEntries(result.rows.map((row) => [row.source, {
+      status: row.status,
+      lastSuccessAt: row.last_success_at?.toISOString() ?? null,
+      error: row.error,
+    }]));
   }
 
   async listJobs(): Promise<NormalizedJob[]> {
@@ -64,11 +85,13 @@ export class JobRepository {
   async syncJobs(
     jobs: NormalizedJob[],
     syncedSources: JobSource[],
+    sourceStates: SourceSyncStates,
+    detailedJobIds: string[],
   ): Promise<NormalizedJob[]> {
     const uniqueJobs = Array.from(new Map(jobs.map((job) => [job.id, job])).values());
     const sources = Array.from(new Set(syncedSources));
 
-    if (sources.length === 0) return [];
+    const states = Object.entries(sourceStates);
 
     const client = await this.pool.connect();
     try {
@@ -97,7 +120,15 @@ export class JobRepository {
            $11::boolean[],
            $12::text[]
          )
-         ON CONFLICT (source, company, external_id) DO NOTHING`,
+          ON CONFLICT (source, company, external_id) DO UPDATE SET
+            title = EXCLUDED.title,
+            location = EXCLUDED.location,
+            country = EXCLUDED.country,
+            posted_date = EXCLUDED.posted_date,
+            description = EXCLUDED.description,
+            job_url = EXCLUDED.job_url
+          WHERE EXCLUDED.id = ANY($13::text[])
+            AND jobs.description = '' AND EXCLUDED.description <> ''`,
         [
           uniqueJobs.map((job) => job.id),
           uniqueJobs.map((job) => job.source),
@@ -111,12 +142,28 @@ export class JobRepository {
           uniqueJobs.map((job) => job.hotJob),
           uniqueJobs.map((job) => job.trending),
           uniqueJobs.map((job) => job.jobUrl),
+          detailedJobIds,
         ],
       );
 
       await client.query(
         "DELETE FROM jobs WHERE source = ANY($1::text[]) AND NOT (id = ANY($2::text[]))",
         [sources, uniqueJobs.map((job) => job.id)],
+      );
+
+      await client.query(
+        `INSERT INTO job_source_sync (source, status, last_success_at, error)
+         SELECT * FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::text[])
+         ON CONFLICT (source) DO UPDATE SET
+           status = EXCLUDED.status,
+           last_success_at = GREATEST(job_source_sync.last_success_at, EXCLUDED.last_success_at),
+           error = EXCLUDED.error`,
+        [
+          states.map(([source]) => source),
+          states.map(([, state]) => state.status),
+          states.map(([, state]) => state.lastSuccessAt),
+          states.map(([, state]) => state.error),
+        ],
       );
 
       await client.query("COMMIT");

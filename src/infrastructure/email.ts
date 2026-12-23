@@ -34,7 +34,7 @@ function formatJobsByCompany(jobs: NormalizedJob[]): string {
 }
 
 function formatFailedSources(failedSources: string[]): string {
-  return [`Fontes que falharam:`, failedSources.join(", ")].join("\n");
+  return ["Problemas na coleta:", failedSources.join(", ")].join("\n");
 }
 
 function buildNewJobsEmailSubject(

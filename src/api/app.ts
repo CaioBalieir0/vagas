@@ -14,10 +14,13 @@ export class JobsApi {
         database = "down";
       }
 
+      const lastRun = runner.getState();
+      const collectionDegraded = lastRun.status === "error" ||
+        Object.values(lastRun.sources).some((source) => source.status !== "success");
       return context.json({
-        status: database === "up" ? "ok" : "degraded",
+        status: database === "up" && !collectionDegraded ? "ok" : "degraded",
         database,
-        lastRun: runner.getState(),
+        lastRun,
       });
     });
 

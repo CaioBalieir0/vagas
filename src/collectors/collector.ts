@@ -1,9 +1,15 @@
 import type { JobSource, NormalizedJob } from "../jobs/job.js";
 
+export type CollectionResult = NormalizedJob[] | {
+  jobs: NormalizedJob[];
+  detailedJobIds: string[];
+  warning: string | null;
+};
+
 export interface JobCollector {
   readonly name: string;
   readonly source: JobSource;
-  collect(): Promise<NormalizedJob[]>;
+  collect(): Promise<CollectionResult>;
 }
 
 export abstract class BaseJobCollector<Job> implements JobCollector {

@@ -10,6 +10,14 @@ export type JobSource =
   | "danfoss"
   | "prezensa";
 
+export interface SourceSyncState {
+  status: "success" | "partial" | "error";
+  lastSuccessAt: string | null;
+  error: string | null;
+}
+
+export type SourceSyncStates = Partial<Record<JobSource, SourceSyncState>>;
+
 export interface NormalizedJob {
   id: string;
   source: JobSource;

@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { buildJobId, type JobSource, type NormalizedJob } from "../../jobs/job.js";
 import type { Logger } from "../../infrastructure/logger.js";
-import { BaseJobCollector } from "../collector.js";
+import type { CollectionResult, JobCollector } from "../collector.js";
 import { HttpError, type HttpClient } from "../http-client.js";
 
 interface WorkdayOptions {
@@ -17,6 +17,7 @@ interface WorkdayOptions {
   requestDelay?: number;
   emptyPageRetries?: number;
   idFromPath?: (path: string | undefined) => string | undefined;
+  allowPartialDetails?: boolean;
 }
 
 interface WorkdayJobsResponse {
@@ -59,7 +60,7 @@ interface WorkdayJob {
 const RATE_LIMIT_BACKOFF_MS = [5_000, 10_000];
 const MAX_RATE_LIMIT_WAIT_MS = 30_000;
 
-export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
+export class WorkdayCollector implements JobCollector {
   readonly name: string;
   readonly source: JobSource;
 
@@ -68,7 +69,6 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
     private readonly logger: Logger,
     private readonly options: WorkdayOptions,
   ) {
-    super();
     this.name = options.source;
     this.source = options.source;
   }
@@ -130,7 +130,14 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
           searchText: this.options.searchText,
         }),
       }, this.options.logPages ? `${url} offset=${offset}` : url);
-      return (await response.json()) as WorkdayJobsResponse;
+      const page = (await response.json()) as WorkdayJobsResponse;
+      if (this.options.allowPartialDetails && (
+        typeof page?.total !== "number" || !Number.isSafeInteger(page.total) || page.total < 0 ||
+        (!Array.isArray(page.jobPostings) && !(page.total === 0 && page.jobPostings === undefined))
+      )) {
+        throw new Error(`Invalid ${this.options.label} listing at offset ${offset}`);
+      }
+      return page;
     } catch (error) {
       if (this.options.logPages && error instanceof HttpError) {
         this.logger.log("error", `${this.name}_jobs_page_http_error`, `${this.options.label} jobs page HTTP error`, {
@@ -175,7 +182,12 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
     try {
       const response = await this.request(url, { headers: { accept: "application/json" } });
       const data = (await response.json()) as WorkdayJobDetailResponse;
-      return data.jobPostingInfo ?? null;
+      const detail = data.jobPostingInfo ?? null;
+      if (this.options.allowPartialDetails &&
+        !(typeof detail?.jobDescription === "string" && detail.jobDescription.trim())) {
+        return null;
+      }
+      return detail;
     } catch (error) {
       if (this.options.logPages && error instanceof HttpError) {
         this.logger.log("error", `${this.name}_job_detail_http_error`, `${this.options.label} job detail HTTP error`, {
@@ -188,8 +200,17 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
     }
   }
 
+  private getListingId(posting: WorkdayJobPosting): string {
+    const id = posting.bulletFields?.[0] || this.options.idFromPath?.(posting.externalPath);
+    if (!id) {
+      throw new Error(`Missing requisition ID in ${this.options.label} listing`);
+    }
+    return id;
+  }
+
   private getExternalId(job: WorkdayJob): string {
     const { posting, detail } = job;
+    if (this.options.allowPartialDetails) return this.getListingId(posting);
     return (
       detail?.jobReqId ??
       detail?.jobPostingId ??
@@ -214,20 +235,33 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
     return this.options.publicUrl;
   }
 
-  protected async fetchJobs(): Promise<WorkdayJob[]> {
+  async collect(): Promise<CollectionResult> {
     this.logger.log("info", `${this.name}_jobs_fetching`, `Fetching ${this.options.label} jobs`, {
       company: this.options.company,
       ...this.options.logContext,
     });
 
     const postings: WorkdayJobPosting[] = [];
+    const seenPostings = new Set<string>();
     let total = 0;
 
     do {
       const page = await this.fetchJobsPageWithRetry(postings.length);
       const pagePostings = page.jobPostings ?? [];
 
-      total = page.total ?? postings.length + pagePostings.length;
+      if (this.options.allowPartialDetails) {
+        for (const posting of pagePostings) {
+          const listingId = this.getListingId(posting);
+          const postingKey = posting.externalPath || listingId;
+          if (seenPostings.has(postingKey)) {
+            throw new Error(`Repeated posting in ${this.options.label} listing at offset ${postings.length}`);
+          }
+          seenPostings.add(postingKey);
+        }
+      }
+
+      const reportedTotal = page.total ?? postings.length + pagePostings.length;
+      total = this.options.allowPartialDetails ? Math.max(total, reportedTotal) : reportedTotal;
       postings.push(...pagePostings);
 
       if (this.options.logPages) {
@@ -239,6 +273,9 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
       }
 
       if (pagePostings.length === 0) {
+        if (this.options.allowPartialDetails && postings.length < total) {
+          throw new Error(`Incomplete ${this.options.label} listing at offset ${postings.length}`);
+        }
         break;
       }
 
@@ -247,11 +284,37 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
       }
     } while (postings.length < total);
 
-    const jobs: WorkdayJob[] = [];
-    for (const posting of postings) {
-      jobs.push({ posting, detail: await this.fetchJobDetail(posting) });
+    const jobs: NormalizedJob[] = [];
+    const detailedJobs = new Map<string, NormalizedJob>();
+    let missingDetails = 0;
+    let firstDetailError: string | null = null;
+    let stopFetchingDetails = false;
 
-      if (this.options.requestDelay && jobs.length < postings.length) {
+    for (const posting of postings) {
+      let detail: WorkdayJobPostingInfo | null = null;
+      if (!stopFetchingDetails) {
+        try {
+          detail = await this.fetchJobDetail(posting);
+        } catch (error) {
+          if (!this.options.allowPartialDetails) {
+            throw error;
+          }
+          firstDetailError ??= error instanceof Error ? error.message : String(error);
+          stopFetchingDetails = error instanceof HttpError && (
+            error.response.status === 429 || error.response.headers.get("cf-mitigated") === "challenge"
+          );
+        }
+      }
+
+      const job = this.normalizeJob({ posting, detail });
+      jobs.push(job);
+      if (detail) {
+        detailedJobs.set(job.id, job);
+      } else {
+        missingDetails += 1;
+      }
+
+      if (!stopFetchingDetails && this.options.requestDelay && jobs.length < postings.length) {
         await delay(this.options.requestDelay);
       }
     }
@@ -261,10 +324,21 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
       total: jobs.length,
     });
 
-    return jobs;
+    if (!this.options.allowPartialDetails) {
+      return jobs;
+    }
+
+    const warning = missingDetails > 0
+      ? `${missingDetails} of ${jobs.length} ${this.options.label} postings missing details${firstDetailError ? `: ${firstDetailError}` : ""}`
+      : null;
+    return {
+      jobs: jobs.map((job) => detailedJobs.get(job.id) ?? job),
+      detailedJobIds: [...detailedJobs.keys()],
+      warning,
+    };
   }
 
-  protected normalizeJob(job: WorkdayJob): NormalizedJob {
+  private normalizeJob(job: WorkdayJob): NormalizedJob {
     const externalId = this.getExternalId(job);
 
     return {

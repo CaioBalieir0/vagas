@@ -27,6 +27,7 @@ class Application {
       this.logger,
       metrics,
       config.oracleKeyword ?? "all",
+      await repository.listSourceStates(),
     );
     const api = new JobsApi(repository, runner);
     const metricsServer = metrics.startServer(config.metricsPort);

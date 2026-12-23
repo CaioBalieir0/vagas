@@ -83,9 +83,9 @@ Para envio de e-mails, configure:
 
 ## API
 
-- `GET /health`: retorna o estado da aplicação, banco de dados e última execução.
+- `GET /health`: retorna o estado da aplicação, do banco e da última execução. `lastRun.sources` informa o estado de cada fonte e `lastSuccessAt`, a data da última coleta completa.
 - `GET /jobs`: lista as vagas salvas no PostgreSQL.
-- `POST /run`: dispara uma execução manual do scraper.
+- `POST /run`: dispara uma execução manual. Retorna `partial` quando há problemas em uma ou mais fontes, mesmo que outras vagas tenham sido salvas.
 
 ## Observabilidade
 
