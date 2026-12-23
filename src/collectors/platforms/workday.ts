@@ -56,6 +56,9 @@ interface WorkdayJob {
   detail: WorkdayJobPostingInfo | null;
 }
 
+const RATE_LIMIT_BACKOFF_MS = [5_000, 10_000];
+const MAX_RATE_LIMIT_WAIT_MS = 30_000;
+
 export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
   readonly name: string;
   readonly source: JobSource;
@@ -70,10 +73,54 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
     this.source = options.source;
   }
 
+  private async request(url: string, init: RequestInit, context = url): Promise<Response> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.http.request(url, init, context);
+      } catch (error) {
+        if (!(error instanceof HttpError)) {
+          throw error;
+        }
+
+        if (error.response.headers.get("cf-mitigated") === "challenge") {
+          this.logger.log("warn", `${this.name}_cloudflare_challenge`, `${this.options.label} request received a Cloudflare security challenge`, {
+            context,
+            status: error.response.status,
+          });
+          throw error;
+        }
+
+        const backoff = RATE_LIMIT_BACKOFF_MS[attempt];
+        if (error.response.status !== 429 || backoff === undefined) {
+          throw error;
+        }
+
+        const retryAfter = error.response.headers.get("retry-after");
+        let requestedWait = 0;
+        if (retryAfter !== null) {
+          requestedWait = /^\d+$/.test(retryAfter)
+            ? Number(retryAfter) * 1_000
+            : Date.parse(retryAfter) - Date.now();
+        }
+        const waitMs = Math.max(backoff, requestedWait || 0);
+        if (waitMs > MAX_RATE_LIMIT_WAIT_MS) {
+          throw error;
+        }
+
+        this.logger.log("warn", `${this.name}_rate_limited`, `Retrying ${this.options.label} request after HTTP 429`, {
+          context,
+          waitMs,
+        });
+        await error.response.body?.cancel();
+        await delay(waitMs);
+      }
+    }
+  }
+
   private async fetchJobsPage(offset: number): Promise<WorkdayJobsResponse> {
     const url = `${this.options.baseUrl}/jobs`;
     try {
-      const response = await this.http.request(url, {
+      const response = await this.request(url, {
         method: "POST",
         headers: { accept: "application/json", "content-type": "application/json" },
         body: JSON.stringify({
@@ -126,7 +173,7 @@ export class WorkdayCollector extends BaseJobCollector<WorkdayJob> {
 
     const url = `${this.options.baseUrl}${posting.externalPath}`;
     try {
-      const response = await this.http.request(url, { headers: { accept: "application/json" } });
+      const response = await this.request(url, { headers: { accept: "application/json" } });
       const data = (await response.json()) as WorkdayJobDetailResponse;
       return data.jobPostingInfo ?? null;
     } catch (error) {
