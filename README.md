@@ -24,7 +24,7 @@ A proposta é demonstrar uma aplicação backend prática, com integração exte
 
 O serviço principal inicializa a configuração, conecta ao PostgreSQL, garante o schema da tabela `jobs`, cria o runner de scraping, sobe a API Hono e inicia o servidor de métricas.
 
-O runner consulta cada fonte integrada, transforma os resultados para o tipo `NormalizedJob`, sincroniza o banco e envia e-mail quando existem vagas novas. Um scheduler executa o processo automaticamente às 09h, 14h e 19h no timezone configurado.
+O `ScrapeRunner`, em `src/jobs/`, recebe os coletores registrados em `src/collectors/registry.ts`, executa cada fonte em sequência, sincroniza as fontes bem-sucedidas com o banco e envia e-mail quando há vagas novas ou falhas de coleta. O `JobScheduler` executa o processo às 09h, 14h e 19h no fuso configurado. A API fica em `src/api/`, e PostgreSQL, e-mail, logs e métricas ficam em `src/infrastructure/`.
 
 ## Tecnologias
 
@@ -43,7 +43,7 @@ O runner consulta cada fonte integrada, transforma os resultados para o tipo `No
 
 ## Fontes de Vagas
 
-O projeto possui integrações para fontes baseadas em Oracle, Gupy, Embraer, Tekno/Mindsight, Liebherr, Ashby, Workday, Danfoss e Prezensa. Cada integração é responsável por buscar os dados brutos e convertê-los para o modelo comum usado pela aplicação.
+Os coletores concretos em `src/collectors/sources/` seguem a mesma sequência: buscar, filtrar e normalizar para `NormalizedJob`. Os filtros e mapeamentos ficam junto à fonte. Santander e Johnson & Johnson compartilham o adaptador Workday; Gupy e Tekno compartilham o leitor de JSON embutido no HTML. Para incluir uma fonte, defina seu coletor e registre sua instância em `src/collectors/registry.ts`.
 
 ## Executando Localmente
 

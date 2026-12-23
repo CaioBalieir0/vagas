@@ -1,7 +1,7 @@
 import { Resend } from "resend";
-import type { AppConfig } from "./config.js";
-import { log } from "./logger.js";
-import type { NormalizedJob } from "./jobs.js";
+import type { AppConfig } from "../config.js";
+import type { Logger } from "./logger.js";
+import type { NormalizedJob } from "../jobs/job.js";
 
 function formatJob(job: NormalizedJob): string {
   return [
@@ -37,7 +37,7 @@ function formatFailedSources(failedSources: string[]): string {
   return [`Fontes que falharam:`, failedSources.join(", ")].join("\n");
 }
 
-export function buildNewJobsEmailSubject(
+function buildNewJobsEmailSubject(
   jobs: NormalizedJob[],
   failedSources: string[] = [],
 ): string {
@@ -62,50 +62,54 @@ export function buildNewJobsEmailSubject(
   return `Novas vagas encontradas: ${summary}`;
 }
 
-export async function sendNewJobsEmail(
-  config: AppConfig,
-  jobs: NormalizedJob[],
-  failedSources: string[] = [],
-): Promise<void> {
-  if (jobs.length === 0 && failedSources.length === 0) return;
+export class JobEmailNotifier {
+  constructor(private readonly config: AppConfig, private readonly logger: Logger) {}
 
-  if (!config.resendApiKey || !config.emailFrom) {
-    log("info", "email_skipped", "Email skipped", { reason: "missing_resend_configuration" });
-    return;
-  }
+  async sendNewJobsEmail(
+    jobs: NormalizedJob[],
+    failedSources: string[] = [],
+  ): Promise<void> {
+    const config = this.config;
+    if (jobs.length === 0 && failedSources.length === 0) return;
 
-  const resend = new Resend(config.resendApiKey);
-  const subject = buildNewJobsEmailSubject(jobs, failedSources);
-  const textSections: string[] = [];
-
-  if (jobs.length > 0) {
-    textSections.push(`Foram encontradas ${jobs.length} vaga(s) nova(s).`, "", formatJobsByCompany(jobs));
-  }
-
-  if (failedSources.length > 0) {
-    if (textSections.length > 0) {
-      textSections.push("");
+    if (!config.resendApiKey || !config.emailFrom) {
+      this.logger.log("info", "email_skipped", "Email skipped", { reason: "missing_resend_configuration" });
+      return;
     }
 
-    textSections.push(formatFailedSources(failedSources));
+    const resend = new Resend(config.resendApiKey);
+    const subject = buildNewJobsEmailSubject(jobs, failedSources);
+    const textSections: string[] = [];
+
+    if (jobs.length > 0) {
+      textSections.push(`Foram encontradas ${jobs.length} vaga(s) nova(s).`, "", formatJobsByCompany(jobs));
+    }
+
+    if (failedSources.length > 0) {
+      if (textSections.length > 0) {
+        textSections.push("");
+      }
+
+      textSections.push(formatFailedSources(failedSources));
+    }
+
+    const text = textSections.join("\n");
+
+    const { error } = await resend.emails.send({
+      from: config.emailFrom,
+      to: config.emailTo,
+      subject,
+      text,
+    });
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    this.logger.log("info", "email_sent", "Email sent", {
+      to: config.emailTo,
+      jobs: jobs.length,
+      failedSources: failedSources.length,
+    });
   }
-
-  const text = textSections.join("\n");
-
-  const { error } = await resend.emails.send({
-    from: config.emailFrom,
-    to: config.emailTo,
-    subject,
-    text,
-  });
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  log("info", "email_sent", "Email sent", {
-    to: config.emailTo,
-    jobs: jobs.length,
-    failedSources: failedSources.length,
-  });
 }

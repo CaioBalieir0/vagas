@@ -38,15 +38,14 @@ function createLogger(stream?: DestinationStream) {
   );
 }
 
-const logger = createLogger();
+export class Logger {
+  private readonly logger;
 
-export function log(
-  level: Level,
-  event: string,
-  message: string,
-  data: LogData = {},
-  stream?: DestinationStream,
-): void {
-  const target = stream ? createLogger(stream) : logger;
-  target[level]({ event, ...data }, message);
+  constructor(stream?: DestinationStream) {
+    this.logger = createLogger(stream);
+  }
+
+  log(level: Level, event: string, message: string, data: LogData = {}): void {
+    this.logger[level]({ event, ...data }, message);
+  }
 }
