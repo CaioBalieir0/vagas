@@ -7,6 +7,7 @@ export type JobSource =
   | "ashby"
   | "workday"
   | "jnj"
+  | "hitachi"
   | "danfoss"
   | "prezensa";
 

@@ -8,6 +8,7 @@ import { AshbyCollector } from "./sources/ashby.js";
 import { DanfossCollector } from "./sources/danfoss.js";
 import { EmbraerCollector } from "./sources/embraer.js";
 import { GupyCollector } from "./sources/gupy.js";
+import { HitachiCollector } from "./sources/hitachi.js";
 import { JnjCollector } from "./sources/jnj.js";
 import { LiebherrCollector } from "./sources/liebherr.js";
 import { OracleCollector } from "./sources/oracle.js";
@@ -31,6 +32,7 @@ export function createJobCollectors(
     new LiebherrCollector(http, logger),
     new AshbyCollector(http, logger),
     new JnjCollector(http, logger),
+    new HitachiCollector(http, logger),
     new SantanderCollector(http, logger),
     new DanfossCollector(http, logger),
     new PrezensaCollector(http, logger),

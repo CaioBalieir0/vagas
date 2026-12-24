@@ -18,6 +18,7 @@ interface WorkdayOptions {
   emptyPageRetries?: number;
   idFromPath?: (path: string | undefined) => string | undefined;
   listingMode?: "with-optional-details" | "listing-only";
+  listingLocationPattern?: RegExp;
 }
 
 interface WorkdayJobsResponse {
@@ -299,6 +300,10 @@ export class WorkdayCollector implements JobCollector {
     if (this.options.listingMode === "listing-only") {
       const jobs = new Map<string, NormalizedJob>();
       for (const posting of postings) {
+        if (this.options.listingLocationPattern &&
+          !this.options.listingLocationPattern.test(posting.locationsText ?? "")) {
+          continue;
+        }
         if (typeof posting.title !== "string" || !posting.title.trim() ||
           typeof posting.externalPath !== "string" || !posting.externalPath.startsWith("/job/")) {
           throw new Error(`Missing title or job link in ${this.options.label} listing`);
