@@ -6,6 +6,7 @@ import { HttpClient } from "./http-client.js";
 import { NextDataReader } from "./platforms/next-data.js";
 import { AshbyCollector } from "./sources/ashby.js";
 import { DanfossCollector } from "./sources/danfoss.js";
+import { EasyTechCollector } from "./sources/easytech.js";
 import { EmbraerCollector } from "./sources/embraer.js";
 import { GupyCollector } from "./sources/gupy.js";
 import { HitachiCollector } from "./sources/hitachi.js";
@@ -36,5 +37,6 @@ export function createJobCollectors(
     new SantanderCollector(http, logger),
     new DanfossCollector(http, logger),
     new PrezensaCollector(http, logger),
+    new EasyTechCollector(http, logger),
   ];
 }

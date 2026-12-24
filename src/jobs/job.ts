@@ -9,7 +9,8 @@ export type JobSource =
   | "jnj"
   | "hitachi"
   | "danfoss"
-  | "prezensa";
+  | "prezensa"
+  | "easytech";
 
 export interface SourceSyncState {
   status: "success" | "partial" | "error";
