@@ -30,8 +30,8 @@ export function createJobCollectors(
     new TeknoCollector(http, logger, nextData),
     new LiebherrCollector(http, logger),
     new AshbyCollector(http, logger),
-    new SantanderCollector(http, logger),
     new JnjCollector(http, logger),
+    new SantanderCollector(http, logger),
     new DanfossCollector(http, logger),
     new PrezensaCollector(http, logger),
   ];

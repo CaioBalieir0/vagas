@@ -22,7 +22,7 @@ export class JnjCollector extends WorkdayCollector {
       requestDelay: 2_000,
       emptyPageRetries: 3,
       idFromPath: (path) => path?.match(/_(R-\d+)(?:-\d+)?$/)?.[1],
-      allowPartialDetails: true,
+      listingMode: "listing-only",
     });
   }
 }

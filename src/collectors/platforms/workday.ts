@@ -17,7 +17,7 @@ interface WorkdayOptions {
   requestDelay?: number;
   emptyPageRetries?: number;
   idFromPath?: (path: string | undefined) => string | undefined;
-  allowPartialDetails?: boolean;
+  listingMode?: "with-optional-details" | "listing-only";
 }
 
 interface WorkdayJobsResponse {
@@ -59,6 +59,7 @@ interface WorkdayJob {
 
 const RATE_LIMIT_BACKOFF_MS = [5_000, 10_000];
 const MAX_RATE_LIMIT_WAIT_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 export class WorkdayCollector implements JobCollector {
   readonly name: string;
@@ -76,42 +77,51 @@ export class WorkdayCollector implements JobCollector {
   private async request(url: string, init: RequestInit, context = url): Promise<Response> {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.http.request(url, init, context);
+        const response = await this.http.request(url, {
+          ...init,
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        }, context);
+        if (response.headers.get("cf-mitigated") === "challenge") {
+          throw new HttpError(response, context);
+        }
+        return response;
       } catch (error) {
         if (!(error instanceof HttpError)) {
           throw error;
         }
 
-        if (error.response.headers.get("cf-mitigated") === "challenge") {
+        const { response } = error;
+        await response.body?.cancel().catch(() => {});
+        if (response.headers.get("cf-mitigated") === "challenge") {
           this.logger.log("warn", `${this.name}_cloudflare_challenge`, `${this.options.label} request received a Cloudflare security challenge`, {
             context,
-            status: error.response.status,
+            status: response.status,
+            ray: response.headers.get("cf-ray"),
           });
           throw error;
         }
 
         const backoff = RATE_LIMIT_BACKOFF_MS[attempt];
-        if (error.response.status !== 429 || backoff === undefined) {
+        if (response.status !== 429 || backoff === undefined) {
           throw error;
         }
 
-        const retryAfter = error.response.headers.get("retry-after");
+        const retryAfter = response.headers.get("retry-after");
         let requestedWait = 0;
         if (retryAfter !== null) {
           requestedWait = /^\d+$/.test(retryAfter)
             ? Number(retryAfter) * 1_000
             : Date.parse(retryAfter) - Date.now();
         }
-        const waitMs = Math.max(backoff, requestedWait || 0);
-        if (waitMs > MAX_RATE_LIMIT_WAIT_MS) {
+        if (requestedWait > MAX_RATE_LIMIT_WAIT_MS) {
           throw error;
         }
+        const waitMs = Math.max(backoff + Math.floor(Math.random() * 1_000), requestedWait || 0);
 
         this.logger.log("warn", `${this.name}_rate_limited`, `Retrying ${this.options.label} request after HTTP 429`, {
           context,
           waitMs,
         });
-        await error.response.body?.cancel();
         await delay(waitMs);
       }
     }
@@ -131,7 +141,7 @@ export class WorkdayCollector implements JobCollector {
         }),
       }, this.options.logPages ? `${url} offset=${offset}` : url);
       const page = (await response.json()) as WorkdayJobsResponse;
-      if (this.options.allowPartialDetails && (
+      if (this.options.listingMode && (
         typeof page?.total !== "number" || !Number.isSafeInteger(page.total) || page.total < 0 ||
         (!Array.isArray(page.jobPostings) && !(page.total === 0 && page.jobPostings === undefined))
       )) {
@@ -183,7 +193,7 @@ export class WorkdayCollector implements JobCollector {
       const response = await this.request(url, { headers: { accept: "application/json" } });
       const data = (await response.json()) as WorkdayJobDetailResponse;
       const detail = data.jobPostingInfo ?? null;
-      if (this.options.allowPartialDetails &&
+      if (this.options.listingMode === "with-optional-details" &&
         !(typeof detail?.jobDescription === "string" && detail.jobDescription.trim())) {
         return null;
       }
@@ -210,7 +220,7 @@ export class WorkdayCollector implements JobCollector {
 
   private getExternalId(job: WorkdayJob): string {
     const { posting, detail } = job;
-    if (this.options.allowPartialDetails) return this.getListingId(posting);
+    if (this.options.listingMode) return this.getListingId(posting);
     return (
       detail?.jobReqId ??
       detail?.jobPostingId ??
@@ -249,19 +259,21 @@ export class WorkdayCollector implements JobCollector {
       const page = await this.fetchJobsPageWithRetry(postings.length);
       const pagePostings = page.jobPostings ?? [];
 
-      if (this.options.allowPartialDetails) {
-        for (const posting of pagePostings) {
+      if (this.options.listingMode) {
+        const pageKeys = pagePostings.map((posting) => {
           const listingId = this.getListingId(posting);
-          const postingKey = posting.externalPath || listingId;
-          if (seenPostings.has(postingKey)) {
-            throw new Error(`Repeated posting in ${this.options.label} listing at offset ${postings.length}`);
-          }
-          seenPostings.add(postingKey);
+          return posting.externalPath || listingId;
+        });
+        if (pageKeys.some((key) => seenPostings.has(key))) {
+          throw new Error(`Repeated posting in ${this.options.label} listing at offset ${postings.length}`);
+        }
+        for (const key of pageKeys) {
+          seenPostings.add(key);
         }
       }
 
       const reportedTotal = page.total ?? postings.length + pagePostings.length;
-      total = this.options.allowPartialDetails ? Math.max(total, reportedTotal) : reportedTotal;
+      total = this.options.listingMode ? Math.max(total, reportedTotal) : reportedTotal;
       postings.push(...pagePostings);
 
       if (this.options.logPages) {
@@ -273,7 +285,7 @@ export class WorkdayCollector implements JobCollector {
       }
 
       if (pagePostings.length === 0) {
-        if (this.options.allowPartialDetails && postings.length < total) {
+        if (this.options.listingMode && postings.length < total) {
           throw new Error(`Incomplete ${this.options.label} listing at offset ${postings.length}`);
         }
         break;
@@ -283,6 +295,23 @@ export class WorkdayCollector implements JobCollector {
         await delay(this.options.requestDelay);
       }
     } while (postings.length < total);
+
+    if (this.options.listingMode === "listing-only") {
+      const jobs = new Map<string, NormalizedJob>();
+      for (const posting of postings) {
+        if (typeof posting.title !== "string" || !posting.title.trim() ||
+          typeof posting.externalPath !== "string" || !posting.externalPath.startsWith("/job/")) {
+          throw new Error(`Missing title or job link in ${this.options.label} listing`);
+        }
+        const job = this.normalizeJob({ posting, detail: null });
+        jobs.set(job.id, job);
+      }
+      this.logger.log("info", `${this.name}_jobs_fetched`, `Fetched ${this.options.label} jobs`, {
+        company: this.options.company,
+        total: jobs.size,
+      });
+      return [...jobs.values()];
+    }
 
     const jobs: NormalizedJob[] = [];
     const detailedJobs = new Map<string, NormalizedJob>();
@@ -296,12 +325,13 @@ export class WorkdayCollector implements JobCollector {
         try {
           detail = await this.fetchJobDetail(posting);
         } catch (error) {
-          if (!this.options.allowPartialDetails) {
+          if (this.options.listingMode !== "with-optional-details") {
             throw error;
           }
           firstDetailError ??= error instanceof Error ? error.message : String(error);
           stopFetchingDetails = error instanceof HttpError && (
-            error.response.status === 429 || error.response.headers.get("cf-mitigated") === "challenge"
+            [401, 403, 429].includes(error.response.status) ||
+            error.response.headers.get("cf-mitigated") === "challenge"
           );
         }
       }
@@ -324,7 +354,7 @@ export class WorkdayCollector implements JobCollector {
       total: jobs.length,
     });
 
-    if (!this.options.allowPartialDetails) {
+    if (this.options.listingMode !== "with-optional-details") {
       return jobs;
     }
 

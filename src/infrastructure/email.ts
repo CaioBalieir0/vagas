@@ -4,6 +4,10 @@ import type { Logger } from "./logger.js";
 import type { NormalizedJob } from "../jobs/job.js";
 
 function formatJob(job: NormalizedJob): string {
+  if (job.source === "jnj") {
+    return [`Titulo: ${job.title}`, `Link: ${job.jobUrl}`].join("\n");
+  }
+
   return [
     `Origem: ${job.company} (${job.source})`,
     `Titulo: ${job.title}`,
