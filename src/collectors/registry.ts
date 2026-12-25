@@ -14,6 +14,7 @@ import { JnjCollector } from "./sources/jnj.js";
 import { LiebherrCollector } from "./sources/liebherr.js";
 import { OracleCollector } from "./sources/oracle.js";
 import { PrezensaCollector } from "./sources/prezensa.js";
+import { RemotarCollector } from "./sources/remotar.js";
 import { SantanderCollector } from "./sources/santander.js";
 import { TeknoCollector } from "./sources/tekno.js";
 
@@ -38,5 +39,6 @@ export function createJobCollectors(
     new DanfossCollector(http, logger),
     new PrezensaCollector(http, logger),
     new EasyTechCollector(http, logger),
+    new RemotarCollector(http, logger),
   ];
 }
